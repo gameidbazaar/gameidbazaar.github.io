@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GameID Bazaar — RBAC Admin Panel</title>
+  <style>
+    :root { --bg:#0b1020; --card:#121a33; --muted:#94a3b8; --text:#f8fafc; --accent:#38bdf8; --ok:#22c55e; --warn:#f59e0b; --bad:#ef4444; --line:#243052; }
+    * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+    body { margin:0; background:var(--bg); color:var(--text); }
+    .hidden { display:none !important; }
+    .login-wrap { min-height:100vh; display:grid; place-items:center; padding:20px; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:20px; }
+    input, select, button, textarea { width:100%; padding:10px 12px; border-radius:10px; border:1px solid var(--line); background:#0b1224; color:var(--text); margin-top:6px; }
+    button { cursor:pointer; background:var(--accent); color:#04101d; font-weight:700; border:none; }
+    button.secondary { background:#1e293b; color:var(--text); border:1px solid var(--line); }
+    button.danger { background:var(--bad); color:#fff; }
+    button.ok { background:var(--ok); color:#04101d; }
+    .layout { display:flex; min-height:100vh; }
+    aside { width:250px; background:#0d1429; border-right:1px solid var(--line); padding:16px; display:flex; flex-direction:column; gap:8px; }
+    .nav-btn { text-align:left; background:transparent; color:var(--muted); border:1px solid transparent; }
+    .nav-btn.active { background:#172244; color:var(--text); border-color:var(--line); }
+    main { flex:1; padding:20px; overflow:auto; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:12px; margin-bottom:16px; }
+    .stat .val { font-size:24px; font-weight:800; margin-top:4px; }
+    table { width:100%; border-collapse:collapse; margin-top:10px; font-size:14px; }
+    th, td { border-bottom:1px solid var(--line); padding:10px 8px; text-align:left; }
+    .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+    .perm-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:10px; margin:12px 0; }
+    .perm-item { display:flex; align-items:center; gap:8px; background:#0b1224; padding:10px; border-radius:10px; border:1px solid var(--line); }
+    .perm-item input { width:auto; margin:0; }
+    .msg { margin-top:10px; font-size:13px; color:var(--warn); }
+  </style>
+</head>
+<body>
+  <section id="loginView" class="login-wrap">
+    <div class="card" style="width:100%;max-width:400px;">
+      <h2 style="margin:0 0 6px;">Admin Panel Login</h2>
+      <p style="margin:0 0 14px;color:var(--muted);font-size:13px;">শুধুমাত্র Owner এবং অনুমোদিত Admin অ্যাকাউন্ট প্রবেশ করতে পারবে।</p>
+      <label>Email <input id="loginEmail" type="email" required /></label>
+      <label style="display:block;margin-top:10px;">Password <input id="loginPass" type="password" required /></label>
+      <button id="loginBtn" style="margin-top:16px;">লগইন করুন</button>
+      <div id="loginMsg" class="msg"></div>
+    </div>
+  </section>
+
+  <section id="appView" class="layout hidden">
+    <aside>
+      <div style="font-weight:800;font-size:17px;">GameID Bazaar</div>
+      <div id="roleBadge" style="font-size:12px;color:var(--accent);margin-bottom:8px;"></div>
+      <button class="nav-btn active" data-tab="overview">ড্যাশবোর্ড</button>
+      <button class="nav-btn" data-tab="users" data-perm="users_view">ইউজার কন্ট্রোল</button>
+      <button class="nav-btn" data-tab="withdraw" data-perm="withdraw_manage">উইথড্র রিকোয়েস্ট</button>
+      <button class="nav-btn" data-tab="deposit" data-perm="deposit_manage">ডিপোজিট / পেমেন্ট</button>
+      <button class="nav-btn" data-tab="posts" data-perm="posts_moderate">পোস্ট মডারেশন</button>
+      <button class="nav-btn" data-tab="complaints" data-perm="complaints_manage">কমপ্লেইন্ট</button>
+      <button class="nav-btn" data-tab="apk" data-perm="apk_manage">APK / অ্যাপ আপডেট</button>
+      <button class="nav-btn" data-tab="roles" data-owner-only="true">অ্যাডমিন ও পারমিশন</button>
+      <button id="logoutBtn" class="secondary" style="margin-top:auto;">লগআউট</button>
+    </aside>
+
+    <main>
+      <div id="tab-overview" class="tab">
+        <div class="grid">
+          <div class="card stat"><div style="color:var(--muted);">মোট ইউজার</div><div id="statUsers" class="val">0</div></div>
+          <div class="card stat"><div style="color:var(--muted);">পেন্ডিং উইথড্র</div><div id="statWithdraw" class="val">0</div></div>
+          <div class="card stat"><div style="color:var(--muted);">পেন্ডিং ডিপোজিট</div><div id="statDeposit" class="val">0</div></div>
+          <div class="card stat"><div style="color:var(--muted);">কমপ্লেইন্ট</div><div id="statComplaints" class="val">0</div></div>
+        </div>
+        <div class="card" id="configBox">
+          <h3>নোটিস ও মেইনটেন্যান্স</h3>
+          <label>Home Notice <textarea id="homeNotice" rows="2"></textarea></label>
+          <div class="row" style="margin-top:10px;">
+            <select id="maintenanceState" style="max-width:240px;">
+              <option value="false">App Active (Normal)</option>
+              <option value="true">Maintenance Mode ON</option>
+            </select>
+            <button id="saveConfigBtn" style="max-width:180px;">সেভ করুন</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="tab-users" class="tab hidden card">
+        <h3>ইউজার তালিকা</h3>
+        <input id="userSearch" placeholder="নাম, ইমেইল বা UID দিয়ে খুঁজুন..." />
+        <table><thead><tr><th>UID</th><th>নাম/ইমেইল</th><th>ব্যালেন্স</th><th>স্ট্যাটাস</th><th>অ্যাকশন</th></tr></thead><tbody id="usersBody"></tbody></table>
+      </div>
+
+      <div id="tab-withdraw" class="tab hidden card">
+        <h3>উইথড্র অনুমোদন</h3>
+        <table><thead><tr><th>Key</th><th>UID</th><th>পরিমাণ</th><th>স্ট্যাটাস</th><th>অ্যাকশন</th></tr></thead><tbody id="withdrawBody"></tbody></table>
+      </div>
+
+      <div id="tab-deposit" class="tab hidden card">
+        <h3>ডিপোজিট ও পেমেন্ট নম্বর</h3>
+        <div class="row" style="margin-bottom:12px;">
+          <input id="paymentNumberInput" placeholder="bKash/Nagad নম্বর" style="max-width:260px;" />
+          <button id="savePaymentBtn" style="max-width:160px;">নম্বর সেভ</button>
+        </div>
+        <table><thead><tr><th>Key</th><th>তথ্য</th><th>অ্যাকশন</th></tr></thead><tbody id="depositBody"></tbody></table>
+      </div>
+
+      <div id="tab-posts" class="tab hidden card">
+        <h3>পোস্ট মডারেশন</h3>
+        <table><thead><tr><th>Post ID</th><th>UID</th><th>স্ট্যাটাস</th><th>অ্যাকশন</th></tr></thead><tbody id="postsBody"></tbody></table>
+      </div>
+
+      <div id="tab-complaints" class="tab hidden card">
+        <h3>কমপ্লেইন্ট</h3>
+        <table><thead><tr><th>ID</th><th>বিবরণ</th><th>অ্যাকশন</th></tr></thead><tbody id="complaintsBody"></tbody></table>
+      </div>
+
+      <div id="tab-apk" class="tab hidden card">
+        <h3>APK আপডেট ও লিংক ম্যানেজমেন্ট</h3>
+        <p style="color:var(--muted);font-size:13px;">Firebase Storage বা Cloudflare R2-এ APK আপলোড/ডিলিট করার পর এখানে লাইভ URL ও ভার্সন সেভ করলে <code>download/index.html</code> না বদলেই আপডেট হবে।</p>
+        <div class="grid">
+          <label>Version Code <input id="apkVersion" placeholder="যেমন: 1.0.5" /></label>
+          <label>File Size <input id="apkSize" placeholder="যেমন: 18.4 MB" /></label>
+        </div>
+        <label>Direct Download URL (Storage / R2) <input id="apkUrl" placeholder="https://..." /></label>
+        <div class="row" style="margin-top:12px;">
+          <button id="saveApkBtn" style="max-width:180px;">APK লিংক সেভ</button>
+          <button id="clearApkBtn" class="danger" style="max-width:180px;">APK লিংক ডিলিট</button>
+        </div>
+        <div id="apkMsg" class="msg"></div>
+      </div>
+
+      <div id="tab-roles" class="tab hidden card">
+        <h3>নতুন অ্যাডমিন যুক্ত করুন ও পারমিশন দিন</h3>
+        <div class="row">
+          <input id="targetUid" placeholder="Firebase Auth UID" style="max-width:320px;" />
+          <select id="targetRole" style="max-width:160px;">
+            <option value="admin">admin</option>
+            <option value="owner">owner</option>
+          </select>
+          <button id="saveRoleBtn" style="max-width:160px;">রোল সেভ</button>
+        </div>
+        <div class="perm-grid" id="permCheckboxes"></div>
+        <div id="roleMsg" class="msg"></div>
+      </div>
+    </main>
+  </section>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import { getDatabase, ref, get, set, update, remove, push } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+    const OWNER_UID = "SgLsqy8FuxMj9py6kaPRFCqzfRv1";
+    const PERMS = ["users_view","users_ban","withdraw_manage","deposit_manage","posts_moderate","complaints_manage","app_config","apk_manage"];
+
+    let firebaseConfig = window.FIREBASE_CONFIG || null;
+    if (!firebaseConfig) {
+      try {
+        const mod = await import("../firebase-config.js");
+        firebaseConfig = mod.firebaseConfig || mod.default || null;
+      } catch (_) {}
+    }
+    if (!firebaseConfig) {
+      document.getElementById("loginMsg").textContent = "firebase-config.js লোড হয়নি; কনফিগ যুক্ত করুন।";
+    }
+
+    const app = firebaseConfig ? initializeApp(firebaseConfig) : null;
+    const auth = app ? getAuth(app) : null;
+    const db = app ? getDatabase(app) : null;
+
+    let currentRole = null;
+    let currentPerms = {};
+
+    const permBox = document.getElementById("permCheckboxes");
+    PERMS.forEach(p => {
+      permBox.innerHTML += `<label class="perm-item"><input type="checkbox" data-perm="${p}" /><span>${p}</span></label>`;
+    });
+
+    async function audit(action, details) {
+      if (!auth?.currentUser) return;
+      await push(ref(db, "admin_audit_logs"), { by: auth.currentUser.uid, role: currentRole, action, details, at: Date.now() });
+    }
+
+    document.getElementById("loginBtn").onclick = async () => {
+      const email = document.getElementById("loginEmail").value.trim();
+      const pass = document.getElementById("loginPass").value;
+      try {
+        await signInWithEmailAndPassword(auth, email, pass);
+      } catch (e) {
+        document.getElementById("loginMsg").textContent = e.message;
+      }
+    };
+
+    document.getElementById("logoutBtn").onclick = () => signOut(auth);
+
+    onAuthStateChanged(auth, async (user) => {
+      if (!user) {
+        document.getElementById("appView").classList.add("hidden");
+        document.getElementById("loginView").classList.remove("hidden");
+        return;
+      }
+      const roleSnap = await get(ref(db, `admin_roles/${user.uid}`));
+      currentRole = user.uid === OWNER_UID ? "owner" : roleSnap.val();
+      if (currentRole !== "owner" && currentRole !== "admin") {
+        await signOut(auth);
+        document.getElementById("loginMsg").textContent = "আপনার অ্যাকাউন্টে Admin/Owner পারমিশন নেই।";
+        return;
+      }
+      const permSnap = await get(ref(db, `admin_permissions/${user.uid}`));
+      currentPerms = currentRole === "owner" ? Object.fromEntries(PERMS.map(k => [k, true])) : (permSnap.val() || {});
+
+      document.getElementById("roleBadge").textContent = `${currentRole.toUpperCase()} • ${user.email}`;
+      document.querySelectorAll("[data-perm]").forEach(el => {
+        const k = el.dataset.perm;
+        el.classList.toggle("hidden", currentRole !== "owner" && !currentPerms[k]);
+      });
+      document.querySelectorAll("[data-owner-only]").forEach(el => {
+        el.classList.toggle("hidden", currentRole !== "owner");
+      });
+
+      document.getElementById("loginView").classList.add("hidden");
+      document.getElementById("appView").classList.remove("hidden");
+      loadDashboard();
+    });
+
+    document.querySelectorAll(".nav-btn").forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll(".nav-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        document.querySelectorAll(".tab").forEach(t => t.classList.add("hidden"));
+        document.getElementById(`tab-${btn.dataset.tab}`).classList.remove("hidden");
+      };
+    });
+
+    async function loadDashboard() {
+      const safeGet = async (path) => { try { return (await get(ref(db, path))).val() || {}; } catch (_) { return {}; } };
+      const users = await safeGet("ibasu customer app");
+      const withdraw = await safeGet("user_money_out");
+      const deposit = await safeGet("AddMoney");
+      const complaints = await safeGet("complaint_data");
+      const posts = await safeGet("Nxuri_Publish");
+      const apk = await safeGet("app_config/apk");
+
+      document.getElementById("statUsers").textContent = Object.keys(users).length;
+      document.getElementById("statWithdraw").textContent = Object.keys(withdraw).length;
+      document.getElementById("statDeposit").textContent = Object.keys(deposit).length;
+      document.getElementById("statComplaints").textContent = Object.keys(complaints).length;
+
+      document.getElementById("apkVersion").value = apk.version || "";
+      document.getElementById("apkSize").value = apk.size || "";
+      document.getElementById("apkUrl").value = apk.url || "";
+
+      const uBody = document.getElementById("usersBody");
+      uBody.innerHTML = Object.entries(users).map(([uid, u]) => `
+        <tr>
+          <td>${uid.slice(0,10)}...</td>
+          <td>${u.Email || u.Number || "-"}</td>
+          <td>${u.Balance ?? 0}</td>
+          <td>${u.Banned ? "Banned" : "Active"}</td>
+          <td class="row">
+            ${(currentRole === "owner" || currentPerms.users_ban) ? `<button class="${u.Banned ? "ok" : "danger"}" onclick="toggleBan('${uid}', ${!u.Banned})">${u.Banned ? "Unban" : "Ban"}</button>` : ""}
+          </td>
+        </tr>`).join("");
+
+      const wBody = document.getElementById("withdrawBody");
+      wBody.innerHTML = Object.entries(withdraw).map(([k, v]) => `
+        <tr><td>${k}</td><td>${v.uid || "-"}</td><td>${v.amount || "-"}</td><td>${v.status || "pending"}</td>
+        <td class="row"><button class="ok" onclick="setWithdraw('${k}','approved')">Approve</button><button class="danger" onclick="setWithdraw('${k}','rejected')">Reject</button></td></tr>`).join("");
+
+      const pBody = document.getElementById("postsBody");
+      pBody.innerHTML = Object.entries(posts).map(([k, v]) => `
+        <tr><td>${k}</td><td>${v.Uid || "-"}</td><td>${v.Nxuri_Status || "-"}</td>
+        <td><button class="danger" onclick="delNode('Nxuri_Publish/${k}')">Delete</button></td></tr>`).join("");
+
+      const cBody = document.getElementById("complaintsBody");
+      cBody.innerHTML = Object.entries(complaints).map(([k, v]) => `
+        <tr><td>${k}</td><td>${JSON.stringify(v).slice(0,80)}</td>
+        <td><button class="secondary" onclick="delNode('complaint_data/${k}')">Resolve</button></td></tr>`).join("");
+    }
+
+    window.toggleBan = async (uid, banned) => {
+      await set(ref(db, `ibasu customer app/${uid}/Banned`), banned);
+      await audit("toggle_ban", { uid, banned });
+      loadDashboard();
+    };
+    window.setWithdraw = async (key, status) => {
+      await update(ref(db, `user_money_out/${key}`), { status, updatedAt: Date.now() });
+      await audit("withdraw_status", { key, status });
+      loadDashboard();
+    };
+    window.delNode = async (path) => {
+      await remove(ref(db, path));
+      await audit("delete_node", { path });
+      loadDashboard();
+    };
+
+    document.getElementById("saveConfigBtn").onclick = async () => {
+      await set(ref(db, "Home_Notice"), document.getElementById("homeNotice").value);
+      await set(ref(db, "maintenance"), document.getElementById("maintenanceState").value === "true");
+      await audit("save_config", true);
+      alert("সেভ হয়েছে");
+    };
+
+    document.getElementById("savePaymentBtn").onclick = async () => {
+      await set(ref(db, "payment_number"), document.getElementById("paymentNumberInput").value.trim());
+      await audit("save_payment_number", true);
+      alert("নম্বর সেভ হয়েছে");
+    };
+
+    document.getElementById("saveApkBtn").onclick = async () => {
+      const payload = {
+        version: document.getElementById("apkVersion").value.trim(),
+        size: document.getElementById("apkSize").value.trim(),
+        url: document.getElementById("apkUrl").value.trim(),
+        updatedAt: Date.now()
+      };
+      await set(ref(db, "app_config/apk"), payload);
+      await update(ref(db, "update_app"), { version: payload.version, url: payload.url });
+      await audit("save_apk", payload.version);
+      document.getElementById("apkMsg").textContent = "APK কনফিগ আপডেট হয়েছে।";
+    };
+
+    document.getElementById("clearApkBtn").onclick = async () => {
+      await remove(ref(db, "app_config/apk"));
+      await audit("clear_apk", true);
+      document.getElementById("apkMsg").textContent = "APK লিংক মুছে ফেলা হয়েছে।";
+    };
+
+    document.getElementById("saveRoleBtn").onclick = async () => {
+      const uid = document.getElementById("targetUid").value.trim();
+      const role = document.getElementById("targetRole").value;
+      const perms = {};
+      document.querySelectorAll("#permCheckboxes input").forEach(cb => perms[cb.dataset.perm] = cb.checked);
+      await set(ref(db, `admin_roles/${uid}`), role);
+      await set(ref(db, `admin_permissions/${uid}`), perms);
+      await audit("set_admin_role", { uid, role, perms });
+      document.getElementById("roleMsg").textContent = "রোল ও পারমিশন সেভ হয়েছে।";
+    };
+  </script>
+</body>
+</html>
