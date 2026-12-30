@@ -32,14 +32,52 @@ const SWITCHES = [
   ["fingerprint","Fingerprint ON","true","false"]
 ];
 
+const PLAN_LABELS = {
+  weekly: "7 Days Plan",
+  monthly: "1 Month Plan",
+  yearly: "1 Years Plan",
+  permanent: "Permanent"
+};
+
+const BADGE_LABELS = {
+  red: "Red Badge",
+  blue: "Blue Badge",
+  green: "Green Badge"
+};
+
 let activeUid = null;
 let planBuy = {};
 let searchMode = "email";
 
 function canSwitchEdit(key) {
   if (ctx.role === "owner") return true;
-  const swPerms = ctx.switchPerms || {};
-  return !!swPerms[key];
+  return !!ctx.switchPerms?.[key];
+}
+
+function canPlanView(key) {
+  if (ctx.role === "owner") return true;
+  return !!(ctx.planPerms?.[key]?.view || ctx.planPerms?.[key]?.edit);
+}
+
+function canPlanEdit(key) {
+  if (ctx.role === "owner") return true;
+  return !!(ctx.planPerms?.[key]?.view && ctx.planPerms?.[key]?.edit);
+}
+
+function formatCountdown(targetMs) {
+  const diff = Number(targetMs || 0) - Date.now();
+  if (diff <= 0) return "Expired";
+  const sec = Math.floor(diff / 1000);
+  const d = Math.floor(sec / 86400);
+  const h = Math.floor((sec % 86400) / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  return `${d}d ${h}h ${m}m ${s}s left`;
+}
+
+function parseFee(val) {
+  const n = Number(String(val ?? "0").replace(/[^0-9.]/g, "").trim());
+  return Number.isFinite(n) ? n : 0;
 }
 
 async function pushHistory(uid, hold, trxId, amount, status) {
@@ -105,6 +143,14 @@ export async function initUsers() {
     const bExp = Number(u["Badge Expire At"] || 0);
     const cExp = Number(u["Creator Expire At"] || 0);
     const lExp = Number(u["Withdraw Lock Until"] || 0);
+    const badgeCur = String(u["Verified Badge"] || "false").trim();
+    const creatorCur = String(u.Creator || "false").trim();
+    const lockCur = String(u["Withdraw Lock"] ?? "true").trim();
+
+    const showBadgeBox = canPlanView("badge_plan");
+    const editBadgeBox = canPlanEdit("badge_plan");
+    const showCreatorBox = canPlanView("creator_plan");
+    const editCreatorBox = canPlanEdit("creator_plan");
 
     const groupHtml = (title, items) => `
       <div class="card">
@@ -131,7 +177,7 @@ export async function initUsers() {
             </div>
           </div>
           <div class="row">
-            <span class="tag">Badge: ${u["Verified Badge"] || "false"}</span>
+            <span class="tag">Badge: ${badgeCur}</span>
             <button id="closeInspBtn" class="sec sm">বন্ধ</button>
           </div>
         </div>
@@ -148,38 +194,60 @@ export async function initUsers() {
       </div>
 
       <div class="grid2">
+        ${showBadgeBox ? `
         <div class="card">
           <div class="tag" style="margin-bottom:8px;">BADGE SUBSCRIPTION (7D / 30D / 365D)</div>
-          <div class="muted">${bExp > Date.now() ? `Active (${u["Badge Plan"]}) • ${Math.ceil((bExp-Date.now())/86400000)}d left` : "No active badge timer"}</div>
+          <div class="muted">${
+            badgeCur !== "false" && bExp > Date.now()
+              ? `Active: ${BADGE_LABELS[badgeCur] || badgeCur} (${PLAN_LABELS[u["Badge Plan"]] || u["Badge Plan"] || "Plan"}) • ${formatCountdown(bExp)}`
+              : `Badge: ${badgeCur} • No active timer`
+          }</div>
+          ${editBadgeBox ? `
           <div class="row mt-10">
             <select id="badgeColorSel">
-              <option value="false">No Badge (Cancel)</option>
-              <option value="blue">Blue Badge</option>
-              <option value="green">Green Badge</option>
-              <option value="red">Red Badge</option>
+              <option value="false" ${badgeCur === "false" ? "selected" : ""}>No Badge (Cancel)</option>
+              <option value="blue" ${badgeCur === "blue" ? "selected" : ""}>Blue Badge</option>
+              <option value="green" ${badgeCur === "green" ? "selected" : ""}>Green Badge</option>
+              <option value="red" ${badgeCur === "red" ? "selected" : ""}>Red Badge</option>
             </select>
             <select id="badgePlanSel">
-              <option value="weekly">Weekly (7 Days)</option>
-              <option value="monthly">Monthly (1 Month)</option>
-              <option value="yearly">Yearly (1 Year)</option>
+              <option value="weekly">Weekly (7 Days Plan)</option>
+              <option value="monthly">Monthly (1 Month Plan)</option>
+              <option value="yearly">Yearly (1 Years Plan)</option>
             </select>
           </div>
           <button id="applyBadgeBtn" class="ok mt-10">Apply Badge Subscription</button>
-        </div>
+          ` : `<div class="msg">View Only (Apply permission নেই)</div>`}
+        </div>` : `<div class="card"><div class="muted">Badge Plan permission নেই</div></div>`}
 
         <div class="card">
-          <div class="tag" style="margin-bottom:8px;">CREATOR PLAN & 16D WITHDRAW LOCK</div>
-          <div class="muted">${String(u.Creator) === "true" ? (cExp > Date.now() ? `Creator Active (${u["Creator Plan"]})` : "Creator Active (Permanent)") : "Creator Inactive"}</div>
+          ${showCreatorBox ? `
+          <div class="tag" style="margin-bottom:8px;">CREATOR SUBSCRIPTION (7D / 30D / 365D)</div>
+          <div class="muted">${
+            creatorCur === "true" && cExp > Date.now()
+              ? `Creator Active (${PLAN_LABELS[u["Creator Plan"]] || u["Creator Plan"] || "Plan"}) • ${formatCountdown(cExp)}`
+              : (creatorCur === "true" ? "Creator Active (Permanent)" : "Creator Plan: Inactive (false)")
+          }</div>
+          ${editCreatorBox ? `
           <div class="row mt-10">
             <select id="creatorPlanSel">
-              <option value="weekly">Weekly (7 Days)</option>
-              <option value="monthly">Monthly (1 Month)</option>
-              <option value="yearly">Yearly (1 Year)</option>
+              <option value="weekly">Weekly (7 Days Plan)</option>
+              <option value="monthly">Monthly (1 Month Plan)</option>
+              <option value="yearly">Yearly (1 Years Plan)</option>
             </select>
             <button id="applyCreatorBtn" class="ok sm">Activate Creator</button>
           </div>
-          <button id="lock16Btn" class="bad mt-10">Withdraw Lock Now (16 Days)</button>
-          <div class="msg">${lExp > Date.now() ? `Locked until ${new Date(lExp).toLocaleString()}` : "Status: Unlocked"}</div>
+          ` : `<div class="msg">View Only (Activate permission নেই)</div>`}
+          ` : `<div class="muted">Creator Plan permission নেই</div>`}
+
+          <div class="mt-12">
+            <button id="lock16Btn" class="bad" ${!canSwitchEdit("Withdraw Lock") ? "disabled" : ""}>🔒 Withdraw Lock Now (16 Days)</button>
+            <div class="msg">${
+              lockCur.toLowerCase() === "false" && lExp > Date.now()
+                ? `Withdraw Locked (16d Timer) • ${formatCountdown(lExp)}`
+                : (lockCur.toLowerCase() === "false" ? "Withdraw Locked (Manual)" : "Status: Unlocked")
+            }</div>
+          </div>
         </div>
       </div>
 
@@ -233,61 +301,127 @@ export async function initUsers() {
         const offVal = cb.dataset.off;
         let val = cb.checked ? onVal : offVal;
         if (key === "Device ID") val = cb.checked ? `device_bound_${Date.now()}` : "";
+
+        if (key === "Withdraw Lock") {
+          const patch = { "Withdraw Lock": cb.checked ? "true" : "false", "Withdraw Lock Until": "0" };
+          await dbUpdate(`${USER_NODE}/${uid}`, patch);
+          Object.assign(ctx.users[uid], patch);
+          return openInspector(uid);
+        }
+
         await dbUpdate(`${USER_NODE}/${uid}`, { [key]: val });
         if (key === "Creator") {
-          await dbUpdate(`${USER_NODE}/${uid}`, { "Creator Plan": cb.checked ? "permanent" : "none", "post limit": cb.checked ? "0" : "limit_over" });
-          await pushHistory(uid, "Creator", cb.checked ? "Active for Permanent" : "Deactive by Admin", "0", cb.checked ? "Approved" : "Cancel");
+          const patch = {
+            Creator: cb.checked ? "true" : "false",
+            "Creator Plan": cb.checked ? "permanent" : "none",
+            "Creator Expire At": "0",
+            "post limit": cb.checked ? "0" : "limit_over"
+          };
+          await dbUpdate(`${USER_NODE}/${uid}`, patch);
+          Object.assign(ctx.users[uid], patch);
+          await pushHistory(
+            uid,
+            "Creator",
+            cb.checked ? "Active for Permanent" : "Deactive by Admin",
+            cb.checked ? "0" : (u["Creator Last Amount"] || "0"),
+            cb.checked ? "Approved" : "Cancel"
+          );
+          return openInspector(uid);
         }
+
         ctx.users[uid][key] = val;
         openInspector(uid);
       };
     });
 
-    document.getElementById("applyBadgeBtn").onclick = async () => {
+    document.getElementById("applyBadgeBtn")?.addEventListener("click", async () => {
       const color = document.getElementById("badgeColorSel").value;
       const plan = document.getElementById("badgePlanSel").value;
       const days = plan === "yearly" ? 365 : plan === "monthly" ? 30 : 7;
+      const pLabel = PLAN_LABELS[plan] || "7 Days Plan";
+
       if (color === "false") {
-        await dbUpdate(`${USER_NODE}/${uid}`, { "Verified Badge": "false", "Badge Plan": "none", "Badge Expire At": "0" });
-        await pushHistory(uid, "Verified", "Cancel by Admin", u["Badge Last Amount"] || "0", "Cancel");
-        Object.assign(ctx.users[uid], { "Verified Badge": "false", "Badge Plan": "none", "Badge Expire At": "0" });
+        if (badgeCur === "false") return alert("Badge already inactive.");
+        const prevAmt = u["Badge Last Amount"] || "0";
+        const patch = { "Verified Badge": "false", "Badge Plan": "none", "Badge Expire At": "0" };
+        await dbUpdate(`${USER_NODE}/${uid}`, patch);
+        await pushHistory(uid, "Verified", `${BADGE_LABELS[badgeCur] || "Verified Badge"} Cancel by Admin`, prevAmt, "Cancel");
+        Object.assign(ctx.users[uid], patch);
         return openInspector(uid);
       }
-      const pKey = `${color[0].toUpperCase()}${color[1]} ${plan[0].toUpperCase()}${plan.slice(1)} Price`;
-      const fee = Number(String(planBuy[pKey] || "0").replace(/[^0-9.]/g, "")) || 0;
-      const curBal = Number(String(u["Withraw Balance"] || "0").replace(/[^0-9.]/g, "")) || 0;
-      if (fee > 0 && curBal < fee) return alert("ব্যালেন্স কম আছে।");
-      const newBal = String(Math.max(0, curBal - fee));
+
+      const bTitle = BADGE_LABELS[color] || "Verified Badge";
+      if (color === badgeCur && plan === String(u["Badge Plan"] || "") && bExp > Date.now()) {
+        return alert(`${bTitle} (${pLabel}) already active!`);
+      }
+
+      const pKey = `${color[0].toUpperCase()}${color.slice(1)} ${plan[0].toUpperCase()}${plan.slice(1)} Price`;
+      const fee = parseFee(planBuy[pKey]);
+      if (fee <= 0) return alert("প্রাইস সেট করা নেই।");
+
+      const curBal = parseFee(u["Withraw Balance"]);
+      if (curBal < fee) return alert("ব্যালেন্স কম আছে।");
+
+      const newBal = String(Math.floor(curBal - fee));
       const exp = String(Date.now() + days * 86400000);
-      const patch = { "Verified Badge": color, "Badge Plan": plan, "Badge Last Amount": String(fee), "Badge Expire At": exp, "Withraw Balance": newBal };
+      const patch = {
+        "Verified Badge": color,
+        "Badge Plan": plan,
+        "Badge Last Amount": String(fee),
+        "Badge Expire At": exp,
+        "Withraw Balance": newBal
+      };
       await dbUpdate(`${USER_NODE}/${uid}`, patch);
-      await pushHistory(uid, "Verified", `${color} badge active (${plan})`, String(fee), "Complete");
+      await pushHistory(uid, "Verified", `${bTitle} Active for ${pLabel}`, String(fee), "Complete");
       Object.assign(ctx.users[uid], patch);
       openInspector(uid);
-    };
+    });
 
-    document.getElementById("applyCreatorBtn").onclick = async () => {
+    document.getElementById("applyCreatorBtn")?.addEventListener("click", async () => {
       const plan = document.getElementById("creatorPlanSel").value;
       const days = plan === "yearly" ? 365 : plan === "monthly" ? 30 : 7;
-      const fee = Number(String(planBuy[`Cr ${plan[0].toUpperCase()}${plan.slice(1)} Price`] || "0").replace(/[^0-9.]/g, "")) || 0;
-      const limitVal = plan === "yearly" ? (planBuy["Yearly Post Limit"] || "0") : plan === "monthly" ? (planBuy["Monthly Post Limit"] || "0") : (planBuy["Weekly Post Limit"] || "0");
-      const curBal = Number(String(u["Withraw Balance"] || "0").replace(/[^0-9.]/g, "")) || 0;
-      if (fee > 0 && curBal < fee) return alert("ব্যালেন্স কম আছে।");
-      const newBal = String(Math.max(0, curBal - fee));
+      const pLabel = PLAN_LABELS[plan] || "7 Days Plan";
+
+      if (creatorCur === "true" && plan === String(u["Creator Plan"] || "") && cExp > Date.now()) {
+        return alert(`Creator (${pLabel}) already active!`);
+      }
+
+      const fee = parseFee(planBuy[`Cr ${plan[0].toUpperCase()}${plan.slice(1)} Price`]);
+      if (fee <= 0) return alert("Creator প্রাইস সেট করা নেই।");
+
+      const limitVal = plan === "yearly"
+        ? (planBuy["Yearly Post Limit"] || "0")
+        : plan === "monthly" ? (planBuy["Monthly Post Limit"] || "0") : (planBuy["Weekly Post Limit"] || "0");
+
+      const curBal = parseFee(u["Withraw Balance"]);
+      if (curBal < fee) return alert("ব্যালেন্স কম আছে।");
+
+      const newBal = String(Math.floor(curBal - fee));
       const exp = String(Date.now() + days * 86400000);
-      const patch = { Creator: "true", "Creator Plan": plan, "Creator Last Amount": String(fee), "Creator Expire At": exp, "post limit": String(limitVal), "Withraw Balance": newBal };
+      const patch = {
+        Creator: "true",
+        "Creator Plan": plan,
+        "Creator Last Amount": String(fee),
+        "Creator Expire At": exp,
+        "post limit": String(limitVal),
+        "Withraw Balance": newBal
+      };
       await dbUpdate(`${USER_NODE}/${uid}`, patch);
-      await pushHistory(uid, "Creator", `Active for ${plan}`, String(fee), "Complete");
+      await pushHistory(uid, "Creator", `Active for ${pLabel}`, String(fee), "Complete");
       Object.assign(ctx.users[uid], patch);
       openInspector(uid);
-    };
+    });
 
-    document.getElementById("lock16Btn").onclick = async () => {
+    document.getElementById("lock16Btn")?.addEventListener("click", async () => {
+      if (lockCur.toLowerCase() === "false" && lExp > Date.now()) {
+        return alert("16 Days Withdraw Lock already active!");
+      }
       const exp = String(Date.now() + 16 * 86400000);
-      await dbUpdate(`${USER_NODE}/${uid}`, { "Withdraw Lock": "false", "Withdraw Lock Until": exp });
-      Object.assign(ctx.users[uid], { "Withdraw Lock": "false", "Withdraw Lock Until": exp });
+      const patch = { "Withdraw Lock": "false", "Withdraw Lock Until": exp };
+      await dbUpdate(`${USER_NODE}/${uid}`, patch);
+      Object.assign(ctx.users[uid], patch);
       openInspector(uid);
-    };
+    });
   }
 
   renderList();
