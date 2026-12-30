@@ -1,6 +1,6 @@
 import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, createUserWithEmailAndPassword, signOut as secondarySignOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { OWNER_UID, firebaseConfig, safeGet, dbSet, dbRemove } from "./firebase-init.js";
+import { OWNER_UID, firebaseConfig, safeGet, dbSet, dbRemove, logAdminAction } from "./firebase-init.js";
 
 const MODULES = [
   "users_view","withdraw_manage","deposit_manage","complaints_manage",
@@ -20,6 +20,72 @@ const SWITCH_KEYS = [
   "Buyer Lock","Chat Lock","Premium","fingerprint"
 ];
 
+const ALL_MODS = Object.fromEntries(MODULES.map(m => [m, true]));
+const ALL_FIELDS = Object.fromEntries(FIELDS.map(f => [f, { view: true, edit: true }]));
+const ALL_SWITCHES = Object.fromEntries(SWITCH_KEYS.map(s => [s, true]));
+
+const ROLE_PRESETS = {
+  admin: {
+    modules: ALL_MODS,
+    fields: ALL_FIELDS,
+    switches: ALL_SWITCHES
+  },
+  sub_admin: {
+    modules: {
+      users_view: true, withdraw_manage: true, deposit_manage: true,
+      complaints_manage: true, posts_moderate: true, app_config: false,
+      apk_manage: false, buy_plan: false, users_ban: true
+    },
+    fields: {
+      ...Object.fromEntries(FIELDS.map(f => [f, { view: true, edit: false }])),
+      "Frist Name": { view: true, edit: true },
+      "Last Name": { view: true, edit: true },
+      "Birth Day": { view: true, edit: true },
+      "status": { view: true, edit: true }
+    },
+    switches: {
+      "Account Active": true, "Suspension": true, "Creator": true, "Withdraw Lock": true
+    }
+  },
+  manager: {
+    modules: {
+      users_view: true, withdraw_manage: true, deposit_manage: true,
+      complaints_manage: false, posts_moderate: false, app_config: false,
+      apk_manage: false, buy_plan: false, users_ban: false
+    },
+    fields: {
+      "Frist Name": { view: true, edit: false },
+      "Last Name": { view: true, edit: false },
+      "Email": { view: true, edit: false },
+      "Number": { view: true, edit: false },
+      "Withraw Balance": { view: true, edit: true },
+      "Balance": { view: true, edit: true },
+      "Add Money Tk": { view: true, edit: false },
+      "Withdraw Tk": { view: true, edit: false }
+    },
+    switches: {
+      "AddMoney Lock": true, "Withdraw Lock": true
+    }
+  },
+  moderator: {
+    modules: {
+      users_view: true, withdraw_manage: false, deposit_manage: false,
+      complaints_manage: true, posts_moderate: true, app_config: false,
+      apk_manage: false, buy_plan: false, users_ban: false
+    },
+    fields: {
+      "Frist Name": { view: true, edit: true },
+      "Last Name": { view: true, edit: true },
+      "Birth Day": { view: true, edit: true },
+      "Email": { view: true, edit: false },
+      "status": { view: true, edit: true }
+    },
+    switches: {
+      "Suspension": true, "Chat Lock": true
+    }
+  }
+};
+
 function getSecondaryAuth() {
   if (!firebaseConfig) throw new Error("Firebase config পাওয়া যায়নি।");
   const existing = getApps().find((a) => a.name === "StaffCreator");
@@ -29,41 +95,84 @@ function getSecondaryAuth() {
 
 export async function initStaff() {
   const staffTab = document.getElementById("tab-staff");
-  const uidInput = document.getElementById("staffUid");
-  const roleSelect = document.getElementById("staffRole");
-  const saveBtn = document.getElementById("saveStaffBtn");
+  if (!staffTab) return;
+
+  // পুরনো UID-ভিত্তিক সেকশন থাকলে ক্লিন করে প্রফেশনাল Create/Edit UI বসানো
+  staffTab.innerHTML = `
+    <div class="row between">
+      <h3>Staff Accounts & Permissions</h3>
+      <span id="staffModeTag" class="tag">Create Mode</span>
+    </div>
+
+    <div id="createStaffCard" class="card mt-12">
+      <div class="tag" style="margin-bottom:8px;">নতুন স্টাফ অ্যাকাউন্ট তৈরি</div>
+      <div class="grid2">
+        <label>Name <input id="newStaffName" placeholder="স্টাফের নাম" /></label>
+        <label>Role (Auto-Suggest)
+          <select id="staffRoleSelect">
+            <option value="admin">Admin</option>
+            <option value="sub_admin">Sub-Admin</option>
+            <option value="manager">Manager</option>
+            <option value="moderator">Moderator</option>
+          </select>
+        </label>
+        <label>Email <input id="newStaffEmail" type="email" placeholder="staff@domain.com" /></label>
+        <label>Password <input id="newStaffPass" type="password" placeholder="কমপক্ষে ৬ অক্ষর" /></label>
+      </div>
+    </div>
+
+    <div id="editStaffBanner" class="card mt-12 hidden">
+      <div class="row between">
+        <div>
+          <div class="tag">Edit Mode</div>
+          <div id="editingStaffInfo" class="mt-10" style="font-weight:700;"></div>
+        </div>
+        <button id="cancelEditStaffBtn" class="sec sm">Cancel Edit</button>
+      </div>
+    </div>
+
+    <div id="staffPermsHost" class="mt-12"></div>
+
+    <div class="row mt-12">
+      <button id="submitStaffBtn" class="ok sm">Create & Save Staff</button>
+      <div id="staffMsg" class="msg" style="margin-top:0;"></div>
+    </div>
+
+    <div id="staffListBox" class="mt-12"></div>
+  `;
+
+  const modeTag = document.getElementById("staffModeTag");
+  const createCard = document.getElementById("createStaffCard");
+  const editBanner = document.getElementById("editStaffBanner");
+  const editingInfo = document.getElementById("editingStaffInfo");
+  const cancelEditBtn = document.getElementById("cancelEditStaffBtn");
+
+  const nameInput = document.getElementById("newStaffName");
+  const roleSelect = document.getElementById("staffRoleSelect");
+  const emailInput = document.getElementById("newStaffEmail");
+  const passInput = document.getElementById("newStaffPass");
+  const permsHost = document.getElementById("staffPermsHost");
+  const submitBtn = document.getElementById("submitStaffBtn");
   const msgEl = document.getElementById("staffMsg");
-  const permsHost = document.getElementById("fieldPermsBox");
+  const listHost = document.getElementById("staffListBox");
 
-  const createBtn = document.getElementById("createStaffBtn");
-  const createMsg = document.getElementById("createStaffMsg");
-  const newNameInput = document.getElementById("newStaffName");
-  const newRoleSelect = document.getElementById("newStaffRole");
-  const newEmailInput = document.getElementById("newStaffEmail");
-  const newPassInput = document.getElementById("newStaffPass");
-
-  let listHost = document.getElementById("staffListBox");
-  if (!listHost) {
-    listHost = document.createElement("div");
-    listHost.id = "staffListBox";
-    listHost.className = "mt-12";
-    staffTab.appendChild(listHost);
-  }
+  let editingUid = null;
+  let editingProfile = null;
 
   permsHost.innerHTML = `
-    <div class="card" style="grid-column:1/-1;">
+    <div class="card">
       <div class="tag" style="margin-bottom:8px;">Modules</div>
       <div class="perm-box">
         ${MODULES.map(m => `<label class="perm-item"><span>${m}</span><input type="checkbox" data-mod="${m}" /></label>`).join("")}
       </div>
     </div>
-    <div class="card" style="grid-column:1/-1;">
+    <div class="card">
       <div class="tag" style="margin-bottom:8px;">Fields (V = View, E = Edit)</div>
       <div class="perm-box">
         ${FIELDS.map(f => `<div class="perm-item"><span>${f}</span><span class="row"><label><input type="checkbox" data-fv="${f}" />V</label><label><input type="checkbox" data-fe="${f}" />E</label></span></div>`).join("")}
       </div>
     </div>
-    <div class="card" style="grid-column:1/-1;">
+    <div class="card">
       <div class="tag" style="margin-bottom:8px;">Switches Edit</div>
       <div class="perm-box">
         ${SWITCH_KEYS.map(s => `<label class="perm-item"><span>${s}</span><input type="checkbox" data-sw="${s}" /></label>`).join("")}
@@ -71,7 +180,26 @@ export async function initStaff() {
     </div>
   `;
 
-  function readPermsFromForm() {
+  function applyPreset(roleKey) {
+    const preset = ROLE_PRESETS[roleKey] || ROLE_PRESETS.moderator;
+    MODULES.forEach(m => {
+      const el = permsHost.querySelector(`[data-mod="${m}"]`);
+      if (el) el.checked = !!preset.modules?.[m];
+    });
+    FIELDS.forEach(f => {
+      const fp = preset.fields?.[f] || { view: false, edit: false };
+      const v = permsHost.querySelector(`[data-fv="${f}"]`);
+      const e = permsHost.querySelector(`[data-fe="${f}"]`);
+      if (v) v.checked = !!fp.view;
+      if (e) e.checked = !!fp.view && !!fp.edit;
+    });
+    SWITCH_KEYS.forEach(s => {
+      const el = permsHost.querySelector(`[data-sw="${s}"]`);
+      if (el) el.checked = !!preset.switches?.[s];
+    });
+  }
+
+  function readPerms() {
     const modObj = {};
     MODULES.forEach(m => { modObj[m] = !!permsHost.querySelector(`[data-mod="${m}"]`)?.checked; });
 
@@ -88,23 +216,58 @@ export async function initStaff() {
     return { modObj, fieldObj, swObj };
   }
 
-  async function loadStaffIntoForm(uid) {
-    const [r, mp, fp, sp] = await Promise.all([
+  function setCreateMode() {
+    editingUid = null;
+    editingProfile = null;
+    modeTag.textContent = "Create Mode";
+    createCard.classList.remove("hidden");
+    editBanner.classList.add("hidden");
+    submitBtn.textContent = "Create & Save Staff";
+    nameInput.value = "";
+    emailInput.value = "";
+    passInput.value = "";
+    roleSelect.value = "admin";
+    applyPreset("admin");
+  }
+
+  async function enterEditMode(uid) {
+    const [roleVal, prof, mp, fp, sp] = await Promise.all([
       safeGet(`admin_roles/${uid}`),
+      safeGet(`admin_profiles/${uid}`),
       safeGet(`admin_permissions/${uid}`),
       safeGet(`admin_field_permissions/${uid}`),
       safeGet(`admin_switch_permissions/${uid}`)
     ]);
-    uidInput.value = uid;
-    if (r) roleSelect.value = r;
-    MODULES.forEach(m => { const el = permsHost.querySelector(`[data-mod="${m}"]`); if (el) el.checked = !!mp?.[m]; });
+
+    editingUid = uid;
+    editingProfile = prof || {};
+    modeTag.textContent = "Edit Mode";
+
+    // Edit-এ গেলে Create Account-এর Email/Password বক্স হাইড
+    createCard.classList.add("hidden");
+    editBanner.classList.remove("hidden");
+    editingInfo.textContent = `${editingProfile.name || uid} (${editingProfile.email || "no-email"})`;
+    submitBtn.textContent = "Save Changes";
+
+    roleSelect.value = ROLE_PRESETS[roleVal] ? roleVal : "moderator";
+
+    MODULES.forEach(m => {
+      const el = permsHost.querySelector(`[data-mod="${m}"]`);
+      if (el) el.checked = mp ? !!mp[m] : !!ROLE_PRESETS[roleSelect.value]?.modules?.[m];
+    });
     FIELDS.forEach(f => {
       const v = permsHost.querySelector(`[data-fv="${f}"]`);
       const e = permsHost.querySelector(`[data-fe="${f}"]`);
       if (v) v.checked = !!fp?.[f]?.view;
       if (e) e.checked = !!fp?.[f]?.edit;
     });
-    SWITCH_KEYS.forEach(s => { const el = permsHost.querySelector(`[data-sw="${s}"]`); if (el) el.checked = !!sp?.[s]; });
+    SWITCH_KEYS.forEach(s => {
+      const el = permsHost.querySelector(`[data-sw="${s}"]`);
+      if (el) el.checked = !!sp?.[s];
+    });
+
+    msgEl.textContent = "";
+    staffTab.scrollIntoView({ behavior: "smooth" });
   }
 
   async function renderStaffList() {
@@ -113,102 +276,118 @@ export async function initStaff() {
       safeGet("admin_profiles")
     ]);
     const entries = Object.entries(roles || {}).filter(([uid]) => uid !== OWNER_UID);
-    listHost.innerHTML = `<div class="tag" style="margin-bottom:8px;">Saved Staff (${entries.length})</div>` + (
-      entries.length ? entries.map(([uid, r]) => {
-        const prof = profiles?.[uid] || {};
+
+    listHost.innerHTML = `<div class="tag" style="margin-bottom:8px;">Staff List (${entries.length})</div>` + (
+      entries.length ? entries.map(([uid, roleVal]) => {
+        const p = profiles?.[uid] || {};
         return `
-        <div class="subbox">
-          <div>
-            <b>${prof.name || uid}</b>
-            <div class="muted">${prof.email ? `${prof.email} • ` : ""}Role: ${r} • UID: ${uid}</div>
-          </div>
-          <div class="row">
-            <button class="sm" data-load-staff="${uid}">Edit</button>
-            <button class="bad sm" data-del-staff="${uid}">Remove</button>
-          </div>
-        </div>`;
-      }).join("") : `<div class="muted">কোনো স্টাফ সেভ করা নেই।</div>`
+          <div class="subbox">
+            <div>
+              <b>${p.name || p.email || uid}</b>
+              <div class="muted">${p.email ? `${p.email} • ` : ""}Role: ${roleVal}</div>
+            </div>
+            <div class="row">
+              <button class="sm" data-edit-staff="${uid}">Edit</button>
+              <button class="bad sm" data-del-staff="${uid}">Remove</button>
+            </div>
+          </div>`;
+      }).join("") : `<div class="muted">কোনো স্টাফ তৈরি করা হয়নি।</div>`
     );
 
-    listHost.querySelectorAll("[data-load-staff]").forEach(b => b.onclick = () => loadStaffIntoForm(b.dataset.loadStaff));
-    listHost.querySelectorAll("[data-del-staff]").forEach(b => b.onclick = async () => {
-      const uid = b.dataset.delStaff;
-      await Promise.all([
-        dbRemove(`admin_roles/${uid}`),
-        dbRemove(`admin_profiles/${uid}`),
-        dbRemove(`admin_permissions/${uid}`),
-        dbRemove(`admin_field_permissions/${uid}`),
-        dbRemove(`admin_switch_permissions/${uid}`)
-      ]);
-      msgEl.textContent = `${uid} রিমুভ করা হয়েছে।`;
-      renderStaffList();
+    listHost.querySelectorAll("[data-edit-staff]").forEach(btn => {
+      btn.onclick = () => enterEditMode(btn.dataset.editStaff);
+    });
+
+    listHost.querySelectorAll("[data-del-staff]").forEach(btn => {
+      btn.onclick = async () => {
+        const uid = btn.dataset.delStaff;
+        await Promise.all([
+          dbRemove(`admin_roles/${uid}`),
+          dbRemove(`admin_profiles/${uid}`),
+          dbRemove(`admin_permissions/${uid}`),
+          dbRemove(`admin_field_permissions/${uid}`),
+          dbRemove(`admin_switch_permissions/${uid}`)
+        ]);
+        await logAdminAction("staff_remove", uid);
+        msgEl.textContent = "স্টাফ রিমুভ করা হয়েছে।";
+        if (editingUid === uid) setCreateMode();
+        await renderStaffList();
+      };
     });
   }
 
-  // নতুন স্টাফ তৈরি (Owner সেশন না ভেঙে)
-  if (createBtn) {
-    createBtn.onclick = async () => {
-      const name = newNameInput.value.trim();
-      const role = newRoleSelect.value;
-      const email = newEmailInput.value.trim();
-      const pass = newPassInput.value;
+  roleSelect.onchange = () => {
+    if (!editingUid) applyPreset(roleSelect.value);
+  };
 
-      if (!email || pass.length < 6) {
-        createMsg.textContent = "সঠিক Email এবং কমপক্ষে ৬ অক্ষরের Password দিন।";
-        return;
-      }
+  cancelEditBtn.onclick = () => {
+    setCreateMode();
+    msgEl.textContent = "";
+  };
 
-      createBtn.disabled = true;
-      createMsg.textContent = "স্টাফ অ্যাকাউন্ট তৈরি হচ্ছে...";
-      try {
-        const secondaryAuth = getSecondaryAuth();
-        const cred = await createUserWithEmailAndPassword(secondaryAuth, email, pass);
+  submitBtn.onclick = async () => {
+    const roleVal = roleSelect.value;
+    const { modObj, fieldObj, swObj } = readPerms();
+    submitBtn.disabled = true;
+
+    try {
+      if (editingUid) {
+        await Promise.all([
+          dbSet(`admin_roles/${editingUid}`, roleVal),
+          dbSet(`admin_profiles/${editingUid}`, {
+            ...(editingProfile || {}),
+            role: roleVal,
+            updatedAt: Date.now()
+          }),
+          dbSet(`admin_permissions/${editingUid}`, modObj),
+          dbSet(`admin_field_permissions/${editingUid}`, fieldObj),
+          dbSet(`admin_switch_permissions/${editingUid}`, swObj)
+        ]);
+        await logAdminAction("staff_update", editingUid, { role: roleVal });
+        msgEl.textContent = "পারমিশন আপডেট হয়েছে।";
+        setCreateMode();
+      } else {
+        const nameVal = nameInput.value.trim();
+        const emailVal = emailInput.value.trim();
+        const passVal = passInput.value;
+
+        if (!emailVal || passVal.length < 6) {
+          msgEl.textContent = "সঠিক Email এবং কমপক্ষে ৬ অক্ষরের Password দিন।";
+          return;
+        }
+
+        msgEl.textContent = "অ্যাকাউন্ট তৈরি হচ্ছে...";
+        const secAuth = getSecondaryAuth();
+        const cred = await createUserWithEmailAndPassword(secAuth, emailVal, passVal);
         const newUid = cred.user.uid;
-        await secondarySignOut(secondaryAuth);
-
-        const { modObj, fieldObj, swObj } = readPermsFromForm();
+        await secondarySignOut(secAuth);
 
         await Promise.all([
-          dbSet(`admin_roles/${newUid}`, role),
-          dbSet(`admin_profiles/${newUid}`, { name: name || email, email, role, createdAt: Date.now() }),
+          dbSet(`admin_roles/${newUid}`, roleVal),
+          dbSet(`admin_profiles/${newUid}`, {
+            name: nameVal || emailVal,
+            email: emailVal,
+            role: roleVal,
+            createdAt: Date.now()
+          }),
           dbSet(`admin_permissions/${newUid}`, modObj),
           dbSet(`admin_field_permissions/${newUid}`, fieldObj),
           dbSet(`admin_switch_permissions/${newUid}`, swObj)
         ]);
 
-        uidInput.value = newUid;
-        roleSelect.value = role;
-        newNameInput.value = "";
-        newEmailInput.value = "";
-        newPassInput.value = "";
-
-        createMsg.textContent = `সফল! নতুন স্টাফ তৈরি হয়েছে (UID: ${newUid})।`;
-        await renderStaffList();
-      } catch (e) {
-        createMsg.textContent = e?.message || "স্টাফ তৈরি করতে সমস্যা হয়েছে।";
-      } finally {
-        createBtn.disabled = false;
+        await logAdminAction("staff_create", newUid, { role: roleVal, email: emailVal });
+        msgEl.textContent = "নতুন স্টাফ তৈরি ও পারমিশন সেভ হয়েছে।";
+        setCreateMode();
       }
-    };
-  }
 
-  saveBtn.onclick = async () => {
-    const uid = uidInput.value.trim();
-    const role = roleSelect.value;
-    if (!uid || uid === OWNER_UID) return;
-
-    const { modObj, fieldObj, swObj } = readPermsFromForm();
-
-    await Promise.all([
-      dbSet(`admin_roles/${uid}`, role),
-      dbSet(`admin_permissions/${uid}`, modObj),
-      dbSet(`admin_field_permissions/${uid}`, fieldObj),
-      dbSet(`admin_switch_permissions/${uid}`, swObj)
-    ]);
-
-    msgEl.textContent = `${uid} (${role}) এর পারমিশন সেভ হয়েছে।`;
-    renderStaffList();
+      await renderStaffList();
+    } catch (err) {
+      msgEl.textContent = err?.message || "সেভ করতে সমস্যা হয়েছে।";
+    } finally {
+      submitBtn.disabled = false;
+    }
   };
 
+  setCreateMode();
   await renderStaffList();
 }
