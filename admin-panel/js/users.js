@@ -49,6 +49,24 @@ let activeUid = null;
 let planBuy = {};
 let searchMode = "email";
 
+function badgeSvgDataUri(color) {
+  const palette = {
+    blue: "#38BDF8",
+    green: "#34D399",
+    red: "#F87171"
+  };
+  const fill = palette[String(color || "").toLowerCase()];
+  if (!fill) return "";
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20"><path fill="${fill}" d="M12 2l2.6 2.1 3.3-.4.8 3.2 2.9 1.7-1.1 3.1 1.1 3.1-2.9 1.7-.8 3.2-3.3-.4L12 22l-2.6-2.1-3.3.4-.8-3.2-2.9-1.7 1.1-3.1-1.1-3.1 2.9-1.7.8-3.2 3.3.4L12 2zm-1.1 13.4l5.2-5.2-1.4-1.4-3.8 3.8-1.7-1.7-1.4 1.4 3.1 3.1z"/></svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+function renderBadgeIcon(badgeVal, size = 20) {
+  const uri = badgeSvgDataUri(badgeVal);
+  if (!uri) return "";
+  return `<img src="${uri}" alt="${badgeVal} badge" style="width:${size}px;height:${size}px;vertical-align:middle;display:inline-block;" />`;
+}
+
 function canSwitchEdit(key) {
   if (ctx.role === "owner") return true;
   return !!ctx.switchPerms?.[key];
@@ -118,8 +136,9 @@ export async function initUsers() {
     listEl.innerHTML = entries.map(([uid, u]) => {
       const susp = String(u?.Suspension) === "true";
       const name = `${u?.["Frist Name"] || ""} ${u?.["Last Name"] || ""}`.trim() || uid;
+      const badgeHtml = renderBadgeIcon(u?.["Verified Badge"], 16);
       return `<div class="subbox" data-open-uid="${uid}" style="cursor:pointer;">
-        <div><b>${name}</b><div class="muted">${u?.Email || ""} • UID: ${uid}</div></div>
+        <div><b>${name} ${badgeHtml}</b><div class="muted">${u?.Email || ""} • UID: ${uid}</div></div>
         <span class="tag">${susp ? "Suspended" : "Active"}</span>
       </div>`;
     }).join("") || "<div class='msg'>কোনো ইউজার পাওয়া যায়নি।</div>";
@@ -143,66 +162,51 @@ export async function initUsers() {
     const bExp = Number(u["Badge Expire At"] || 0);
     const cExp = Number(u["Creator Expire At"] || 0);
     const lExp = Number(u["Withdraw Lock Until"] || 0);
-    const badgeCur = String(u["Verified Badge"] || "false").trim();
-    const creatorCur = String(u.Creator || "false").trim();
-    const lockCur = String(u["Withdraw Lock"] ?? "true").trim();
+    const badgeCur = String(u["Verified Badge"] || "false").trim().toLowerCase();
+    const creatorCur = String(u.Creator || "false").trim().toLowerCase();
+    const lockCur = String(u["Withdraw Lock"] ?? "true").trim().toLowerCase();
 
     const showBadgeBox = canPlanView("badge_plan");
     const editBadgeBox = canPlanEdit("badge_plan");
     const showCreatorBox = canPlanView("creator_plan");
     const editCreatorBox = canPlanEdit("creator_plan");
+    const showWithdrawLockBox = canPlanView("withdraw_lock") || canSwitchEdit("Withdraw Lock");
+    const editWithdrawLockBox = canPlanEdit("withdraw_lock") || canSwitchEdit("Withdraw Lock");
 
-    const groupHtml = (title, items) => `
-      <div class="card">
-        <div class="tag" style="margin-bottom:8px;">${title}</div>
-        ${items.filter(([k]) => canView(k)).map(([k, lbl, type]) => {
-          const editable = canEdit(k);
-          const val = u[k] ?? "";
-          return `<div class="subbox">
-            <div><div class="muted">${lbl}</div><b>${val || "-"}</b></div>
-            ${editable ? `<button class="sm" data-edit-field="${k}" data-edit-type="${type}">Edit</button>` : `<span class="tag">View Only</span>`}
-          </div>`;
-        }).join("") || `<div class="muted">View permission নেই</div>`}
-      </div>`;
-
-    inspEl.classList.remove("hidden");
-    inspEl.innerHTML = `
-      <div class="card">
-        <div class="row between">
-          <div class="row">
-            <img src="${u.Profile || "../assets/profile_user.png"}" style="width:56px;height:56px;border-radius:50%;object-fit:cover;" alt="" />
-            <div>
-              <b>${`${u["Frist Name"] || ""} ${u["Last Name"] || ""}`.trim() || uid}</b>
-              <div class="muted" id="copyUidBtn" style="cursor:pointer;">UID: ${uid} (Copy)</div>
-            </div>
-          </div>
-          <div class="row">
-            <span class="tag">Badge: ${badgeCur}</span>
-            <button id="closeInspBtn" class="sec sm">বন্ধ</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="grid2">
-        ${groupHtml("WALLET & TREASURY", FIELD_KEYS.slice(8, 13))}
-        ${groupHtml("IDENTITY & CREDENTIALS", FIELD_KEYS.slice(0, 4))}
-      </div>
-
-      <div class="grid2">
-        ${groupHtml("PERSONAL PROFILE", FIELD_KEYS.slice(4, 8).concat([FIELD_KEYS[24], FIELD_KEYS[25]]))}
-        ${groupHtml("ACTIVITY, COUNTERS & LIMITS", FIELD_KEYS.slice(13, 24))}
-      </div>
-
-      <div class="grid2">
-        ${showBadgeBox ? `
+    const groupHtml = (title, items) => {
+      const visibleItems = items.filter(([k]) => canView(k));
+      if (!visibleItems.length) return "";
+      return `
         <div class="card">
-          <div class="tag" style="margin-bottom:8px;">BADGE SUBSCRIPTION (7D / 30D / 365D)</div>
+          <div class="tag" style="margin-bottom:8px;">${title}</div>
+          ${visibleItems.map(([k, lbl, type]) => {
+            const editable = canEdit(k);
+            const val = u[k] ?? "";
+            return `<div class="subbox">
+              <div><div class="muted">${lbl}</div><b>${val || "-"}</b></div>
+              ${editable ? `<button class="sm" data-edit-field="${k}" data-edit-type="${type}">Edit</button>` : ""}
+            </div>`;
+          }).join("")}
+        </div>`;
+    };
+
+    const walletCard = groupHtml("WALLET & TREASURY", FIELD_KEYS.slice(8, 13));
+    const identityCard = groupHtml("IDENTITY & CREDENTIALS", FIELD_KEYS.slice(0, 4));
+    const profileCard = groupHtml("PERSONAL PROFILE", FIELD_KEYS.slice(4, 8).concat([FIELD_KEYS[24], FIELD_KEYS[25]]));
+    const activityCard = groupHtml("ACTIVITY, COUNTERS & LIMITS", FIELD_KEYS.slice(13, 24));
+
+    const badgeCardHtml = showBadgeBox ? `
+      <div class="card">
+        <div class="tag" style="margin-bottom:8px;">BADGE SUBSCRIPTION (7D / 30D / 365D)</div>
+        <div class="row" style="gap:8px;align-items:center;">
+          ${renderBadgeIcon(badgeCur, 22)}
           <div class="muted">${
             badgeCur !== "false" && bExp > Date.now()
               ? `Active: ${BADGE_LABELS[badgeCur] || badgeCur} (${PLAN_LABELS[u["Badge Plan"]] || u["Badge Plan"] || "Plan"}) • ${formatCountdown(bExp)}`
-              : `Badge: ${badgeCur} • No active timer`
+              : (badgeCur !== "false" ? `${BADGE_LABELS[badgeCur] || badgeCur} • No active timer` : "No active badge")
           }</div>
-          ${editBadgeBox ? `
+        </div>
+        ${editBadgeBox ? `
           <div class="row mt-10">
             <select id="badgeColorSel">
               <option value="false" ${badgeCur === "false" ? "selected" : ""}>No Badge (Cancel)</option>
@@ -216,40 +220,66 @@ export async function initUsers() {
               <option value="yearly">Yearly (1 Years Plan)</option>
             </select>
           </div>
-          <button id="applyBadgeBtn" class="ok mt-10">Apply Badge Subscription</button>
-          ` : `<div class="msg">View Only (Apply permission নেই)</div>`}
-        </div>` : `<div class="card"><div class="muted">Badge Plan permission নেই</div></div>`}
+          <button id="applyBadgeBtn" class="ok mt-10" style="width:100%;padding:12px 16px;font-weight:700;">Apply Badge Subscription</button>
+        ` : ""}
+      </div>` : "";
 
-        <div class="card">
-          ${showCreatorBox ? `
-          <div class="tag" style="margin-bottom:8px;">CREATOR SUBSCRIPTION (7D / 30D / 365D)</div>
-          <div class="muted">${
-            creatorCur === "true" && cExp > Date.now()
-              ? `Creator Active (${PLAN_LABELS[u["Creator Plan"]] || u["Creator Plan"] || "Plan"}) • ${formatCountdown(cExp)}`
-              : (creatorCur === "true" ? "Creator Active (Permanent)" : "Creator Plan: Inactive (false)")
-          }</div>
-          ${editCreatorBox ? `
+    const creatorCardHtml = showCreatorBox ? `
+      <div class="card">
+        <div class="tag" style="margin-bottom:8px;">CREATOR SUBSCRIPTION (7D / 30D / 365D)</div>
+        <div class="muted">${
+          creatorCur === "true" && cExp > Date.now()
+            ? `Creator Active (${PLAN_LABELS[u["Creator Plan"]] || u["Creator Plan"] || "Plan"}) • ${formatCountdown(cExp)}`
+            : (creatorCur === "true" ? "Creator Active (Permanent)" : "Creator Plan: Inactive")
+        }</div>
+        ${editCreatorBox ? `
           <div class="row mt-10">
-            <select id="creatorPlanSel">
+            <select id="creatorPlanSel" style="flex:1;">
               <option value="weekly">Weekly (7 Days Plan)</option>
               <option value="monthly">Monthly (1 Month Plan)</option>
               <option value="yearly">Yearly (1 Years Plan)</option>
             </select>
-            <button id="applyCreatorBtn" class="ok sm">Activate Creator</button>
           </div>
-          ` : `<div class="msg">View Only (Activate permission নেই)</div>`}
-          ` : `<div class="muted">Creator Plan permission নেই</div>`}
+          <button id="applyCreatorBtn" class="ok mt-10" style="width:100%;padding:12px 16px;font-weight:700;border-radius:10px;background:linear-gradient(135deg,#059669,#10b981);color:#fff;">Activate Creator Plan</button>
+        ` : ""}
+      </div>` : "";
 
-          <div class="mt-12">
-            <button id="lock16Btn" class="bad" ${!canSwitchEdit("Withdraw Lock") ? "disabled" : ""}>🔒 Withdraw Lock Now (16 Days)</button>
-            <div class="msg">${
-              lockCur.toLowerCase() === "false" && lExp > Date.now()
-                ? `Withdraw Locked (16d Timer) • ${formatCountdown(lExp)}`
-                : (lockCur.toLowerCase() === "false" ? "Withdraw Locked (Manual)" : "Status: Unlocked")
-            }</div>
+    const withdrawLockCardHtml = showWithdrawLockBox ? `
+      <div class="card">
+        <div class="tag" style="margin-bottom:8px;">WITHDRAW LOCK TIMER (16 DAYS)</div>
+        <div class="msg" style="margin-top:0;">${
+          lockCur === "false" && lExp > Date.now()
+            ? `Withdraw Locked (16d Timer) • ${formatCountdown(lExp)}`
+            : (lockCur === "false" ? "Withdraw Locked (Manual)" : "Status: Unlocked")
+        }</div>
+        ${editWithdrawLockBox ? `
+          <button id="lock16Btn" class="bad mt-10" style="width:100%;padding:12px 16px;font-weight:700;border-radius:10px;">🔒 Withdraw Lock Now (16 Days)</button>
+        ` : ""}
+      </div>` : "";
+
+    const subGridCards = [badgeCardHtml, creatorCardHtml, withdrawLockCardHtml].filter(Boolean);
+
+    inspEl.classList.remove("hidden");
+    inspEl.innerHTML = `
+      <div class="card">
+        <div class="row between">
+          <div class="row">
+            <img src="${u.Profile || "../assets/profile_user.png"}" style="width:56px;height:56px;border-radius:50%;object-fit:cover;" alt="" />
+            <div>
+              <b>${`${u["Frist Name"] || ""} ${u["Last Name"] || ""}`.trim() || uid} ${renderBadgeIcon(badgeCur, 18)}</b>
+              <div class="muted" id="copyUidBtn" style="cursor:pointer;">UID: ${uid} (Copy)</div>
+            </div>
+          </div>
+          <div class="row">
+            <button id="closeInspBtn" class="sec sm">বন্ধ</button>
           </div>
         </div>
       </div>
+
+      ${(walletCard || identityCard) ? `<div class="grid2">${walletCard}${identityCard}</div>` : ""}
+      ${(profileCard || activityCard) ? `<div class="grid2">${profileCard}${activityCard}</div>` : ""}
+
+      ${subGridCards.length ? `<div class="grid2">${subGridCards.join("")}</div>` : ""}
 
       <div class="card">
         <div class="tag" style="margin-bottom:8px;">QUICK ACCESS TOGGLES (13 SWITCHES)</div>
@@ -259,7 +289,7 @@ export async function initUsers() {
             const checked = key === "Device ID" ? (cur !== "" && cur !== "false") : key === "Account Type" ? cur.toLowerCase() !== "admin" : cur === onVal;
             const disabled = !canSwitchEdit(key);
             return `<div class="subbox">
-              <span>${label} ${disabled ? '<span class="muted">(Locked)</span>' : ""}</span>
+              <span>${label}</span>
               <input type="checkbox" style="width:auto;" ${checked ? "checked" : ""} ${disabled ? "disabled" : ""} data-sw-key="${key}" data-on="${onVal}" data-off="${offVal}" />
             </div>`;
           }).join("")}
@@ -413,7 +443,7 @@ export async function initUsers() {
     });
 
     document.getElementById("lock16Btn")?.addEventListener("click", async () => {
-      if (lockCur.toLowerCase() === "false" && lExp > Date.now()) {
+      if (lockCur === "false" && lExp > Date.now()) {
         return alert("16 Days Withdraw Lock already active!");
       }
       const exp = String(Date.now() + 16 * 86400000);
