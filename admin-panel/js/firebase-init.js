@@ -29,12 +29,20 @@ const ROLE_LABELS = {
   moderator: "Moderator"
 };
 
+function normalizeRole(val) {
+  if (typeof val !== "string") return null;
+  const key = val.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  return ROLE_LABELS[key] ? key : null;
+}
+
 let cfg = window.FIREBASE_CONFIG || null;
 if (!cfg) {
   try {
     const m = await import("../../firebase-config.js");
     cfg = m.firebaseConfig || m.default || null;
-  } catch (_) {}
+  } catch (e) {
+    console.error("firebase-config import error:", e);
+  }
 }
 
 export const firebaseConfig = cfg;
@@ -58,7 +66,8 @@ export async function safeGet(path) {
   try {
     const snap = await get(ref(db, path));
     return snap.exists() ? snap.val() : null;
-  } catch (_) {
+  } catch (e) {
+    console.warn(`safeGet failed (${path}):`, e?.message || e);
     return null;
   }
 }
@@ -103,6 +112,8 @@ const loginView = document.getElementById("loginView");
 const appView = document.getElementById("appView");
 const roleBadge = document.getElementById("roleBadge");
 
+let lastLoggedSessionUid = null;
+
 function resetCtx() {
   ctx.uid = null;
   ctx.email = null;
@@ -112,6 +123,14 @@ function resetCtx() {
   ctx.fieldPerms = {};
   ctx.switchPerms = {};
   ctx.users = {};
+  lastLoggedSessionUid = null;
+}
+
+function showLogin(msg = "") {
+  authLoader?.classList.add("hidden");
+  appView?.classList.add("hidden");
+  loginView?.classList.remove("hidden");
+  if (loginMsg) loginMsg.textContent = msg;
 }
 
 function activateTab(tabName) {
@@ -134,7 +153,7 @@ document.querySelectorAll(".nav[data-tab]").forEach((btn) => {
 
 if (loginBtn) {
   loginBtn.onclick = async () => {
-    loginMsg.textContent = "লগইন হচ্ছে...";
+    if (loginMsg) loginMsg.textContent = "লগইন হচ্ছে...";
     loginBtn.disabled = true;
     try {
       if (!auth) throw new Error("Firebase config পাওয়া যায়নি।");
@@ -142,9 +161,9 @@ if (loginBtn) {
       const passVal = document.getElementById("pass")?.value || "";
       if (!emailVal || !passVal) throw new Error("ইমেইল এবং পাসওয়ার্ড দিন।");
       await signInWithEmailAndPassword(auth, emailVal, passVal);
-      loginMsg.textContent = "";
+      if (loginMsg) loginMsg.textContent = "";
     } catch (e) {
-      loginMsg.textContent = e?.message || "লগইন ব্যর্থ হয়েছে।";
+      if (loginMsg) loginMsg.textContent = e?.message || "লগইন ব্যর্থ হয়েছে।";
     } finally {
       loginBtn.disabled = false;
     }
@@ -160,24 +179,29 @@ if (logoutBtn) {
 }
 
 if (auth) {
+  const loaderFallback = setTimeout(() => {
+    if (authLoader && !authLoader.classList.contains("hidden")) {
+      showLogin("সেশন যাচাইয়ে সময় বেশি লাগছে। আবার লগইন করুন।");
+    }
+  }, 8000);
+
   onAuthStateChanged(auth, async (user) => {
+    clearTimeout(loaderFallback);
+
     if (!user) {
       resetCtx();
       document.body.classList.remove("theme-owner");
-      authLoader?.classList.add("hidden");
-      appView?.classList.add("hidden");
-      loginView?.classList.remove("hidden");
+      showLogin("");
       return;
     }
 
     try {
-      const roleVal = user.uid === OWNER_UID ? "owner" : (await safeGet(`admin_roles/${user.uid}`));
-      if (!roleVal || !ROLE_LABELS[roleVal]) {
-        loginMsg.textContent = `এই UID (${user.uid}) কোনো Admin/Staff রোলে নেই।`;
-        authLoader?.classList.add("hidden");
-        appView?.classList.add("hidden");
-        loginView?.classList.remove("hidden");
+      const rawRole = user.uid === OWNER_UID ? "owner" : (await safeGet(`admin_roles/${user.uid}`));
+      const roleVal = normalizeRole(rawRole);
+
+      if (!roleVal) {
         await signOut(auth);
+        showLogin(`এই UID (${user.uid}) কোনো Admin/Staff রোলে নেই।`);
         return;
       }
 
@@ -211,30 +235,42 @@ if (auth) {
       loginView?.classList.add("hidden");
       appView?.classList.remove("hidden");
 
-      // রিফ্রেশে যে ট্যাবে ছিলে সেখানেই রাখো
       const savedTab = localStorage.getItem(TAB_KEY) || "users";
       activateTab(savedTab);
 
-      ctx.users = (canMod("users_view") ? await safeGet(USER_NODE) : {}) || {};
+      if (canMod("users_view")) {
+        ctx.users = (await safeGet(USER_NODE)) || {};
+      } else {
+        ctx.users = {};
+      }
 
-      if (canMod("users_view")) await initUsers();
-      if (canMod("withdraw_manage")) await initWithdraw();
-      if (canMod("deposit_manage")) await initAddMoney();
-      if (canMod("complaints_manage")) await initComplaints();
-      if (canMod("posts_moderate")) await initPosts();
-      if (canMod("app_config")) await initPlans();
-      if (roleVal === "owner") await initStaff();
+      const loaders = [
+        ["users", () => canMod("users_view") && initUsers()],
+        ["withdraw", () => canMod("withdraw_manage") && initWithdraw()],
+        ["addmoney", () => canMod("deposit_manage") && initAddMoney()],
+        ["complaints", () => canMod("complaints_manage") && initComplaints()],
+        ["posts", () => canMod("posts_moderate") && initPosts()],
+        ["plans", () => canMod("app_config") && initPlans()],
+        ["staff", () => roleVal === "owner" && initStaff()]
+      ];
 
-      await logAdminAction("login", user.uid, { role: roleVal });
+      for (const [name, fn] of loaders) {
+        try {
+          await fn();
+        } catch (err) {
+          console.error(`[${name}] init error:`, err);
+        }
+      }
+
+      if (lastLoggedSessionUid !== user.uid) {
+        lastLoggedSessionUid = user.uid;
+        await logAdminAction("login", user.uid, { role: roleVal });
+      }
     } catch (err) {
-      authLoader?.classList.add("hidden");
-      appView?.classList.add("hidden");
-      loginView?.classList.remove("hidden");
-      loginMsg.textContent = err?.message || "রোল লোড করতে সমস্যা হয়েছে।";
+      console.error("Auth state error:", err);
+      showLogin(err?.message || "রোল লোড করতে সমস্যা হয়েছে।");
     }
   });
 } else {
-  authLoader?.classList.add("hidden");
-  loginView?.classList.remove("hidden");
-  if (loginMsg) loginMsg.textContent = "Firebase config পাওয়া যায়নি।";
+  showLogin("Firebase config পাওয়া যায়নি।");
 }
