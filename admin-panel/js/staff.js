@@ -22,7 +22,8 @@ const SWITCH_KEYS = [
 
 const PLAN_PERMS = [
   ["badge_plan", "Badge Subscription (7D/30D/365D)"],
-  ["creator_plan", "Creator Subscription (7D/30D/365D)"]
+  ["creator_plan", "Creator Subscription (7D/30D/365D)"],
+  ["withdraw_lock", "Withdraw Lock Timer (16 Days)"]
 ];
 
 const ALL_MODS = Object.fromEntries(MODULES.map(m => [m, true]));
@@ -30,7 +31,8 @@ const ALL_FIELDS = Object.fromEntries(FIELDS.map(f => [f, { view: true, edit: tr
 const ALL_SWITCHES = Object.fromEntries(SWITCH_KEYS.map(s => [s, true]));
 const ALL_PLANS = {
   badge_plan: { view: true, edit: true },
-  creator_plan: { view: true, edit: true }
+  creator_plan: { view: true, edit: true },
+  withdraw_lock: { view: true, edit: true }
 };
 
 const ROLE_PRESETS = {
@@ -58,7 +60,8 @@ const ROLE_PRESETS = {
     },
     plans: {
       badge_plan: { view: true, edit: true },
-      creator_plan: { view: true, edit: true }
+      creator_plan: { view: true, edit: true },
+      withdraw_lock: { view: true, edit: true }
     }
   },
   manager: {
@@ -82,7 +85,8 @@ const ROLE_PRESETS = {
     },
     plans: {
       badge_plan: { view: true, edit: false },
-      creator_plan: { view: true, edit: false }
+      creator_plan: { view: true, edit: false },
+      withdraw_lock: { view: true, edit: false }
     }
   },
   moderator: {
@@ -103,7 +107,8 @@ const ROLE_PRESETS = {
     },
     plans: {
       badge_plan: { view: false, edit: false },
-      creator_plan: { view: false, edit: false }
+      creator_plan: { view: false, edit: false },
+      withdraw_lock: { view: false, edit: false }
     }
   }
 };
@@ -188,7 +193,7 @@ export async function initStaff() {
       </div>
     </div>
     <div class="card">
-      <div class="tag" style="margin-bottom:8px;">Badge & Creator Plan Permissions (V = View Days/Plan, E = Activate/Apply)</div>
+      <div class="tag" style="margin-bottom:8px;">Plan & Lock Permissions (V = View, E = Activate/Apply)</div>
       <div class="perm-box">
         ${PLAN_PERMS.map(([k, lbl]) => `<div class="perm-item"><span>${lbl}</span><span class="row"><label><input type="checkbox" data-pv="${k}" />V</label><label><input type="checkbox" data-pe="${k}" />E</label></span></div>`).join("")}
       </div>
