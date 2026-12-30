@@ -3,42 +3,46 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GameID Bazaar — Full Control Admin Panel</title>
+  <title>GameID Bazaar — VIP Admin User Control</title>
   <style>
-    :root { --bg:#090e1a; --panel:#111930; --panel2:#0c1324; --line:#233154; --text:#f8fafc; --muted:#94a3b8; --accent:#38bdf8; --ok:#22c55e; --warn:#f59e0b; --bad:#ef4444; }
+    :root { --bg:#0b1120; --card:#111827; --box:#1e293b; --dark:#0f172a; --line:#293548; --text:#f8fafc; --muted:#94a3b8; --gold:#fbbf24; --sky:#38bdf8; --ok:#34d399; --bad:#f87171; --pur:#a78bfa; }
     * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
     body { margin:0; background:var(--bg); color:var(--text); }
     .hidden { display:none !important; }
     .login-wrap { min-height:100vh; display:grid; place-items:center; padding:16px; }
-    .card { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:16px; margin-bottom:14px; }
-    input, select, textarea, button { width:100%; padding:9px 11px; border-radius:10px; border:1px solid var(--line); background:var(--panel2); color:var(--text); margin-top:5px; }
-    button { cursor:pointer; background:var(--accent); color:#04101d; font-weight:700; border:none; }
-    button.sec { background:#1c2844; color:var(--text); border:1px solid var(--line); }
-    button.ok { background:var(--ok); color:#04101d; }
-    button.bad { background:var(--bad); color:#fff; }
-    button.sm { width:auto; padding:6px 10px; font-size:12px; margin-top:0; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:18px; padding:16px; margin-bottom:12px; }
+    .subbox { background:var(--box); border-radius:12px; padding:10px 12px; margin-bottom:8px; display:flex; align-items:center; gap:10px; justify-content:space-between; flex-wrap:wrap; }
+    input, select, textarea, button { width:100%; padding:9px 11px; border-radius:10px; border:1px solid var(--line); background:var(--dark); color:var(--text); }
+    button { cursor:pointer; background:var(--sky); color:#04101d; font-weight:700; border:none; }
+    button.gold { background:var(--gold); color:#0b1120; }
+    button.ok { background:#059669; color:#fff; }
+    button.bad { background:#dc2626; color:#fff; }
+    button.sec { background:var(--box); color:var(--text); border:1px solid var(--line); }
+    button.sm { width:auto; padding:6px 11px; font-size:12px; }
     .app { display:flex; min-height:100vh; }
-    aside { width:255px; background:#0b1122; border-right:1px solid var(--line); padding:14px; display:flex; flex-direction:column; gap:6px; position:sticky; top:0; height:100vh; overflow:auto; }
+    aside { width:260px; background:#090e1a; border-right:1px solid var(--line); padding:14px; display:flex; flex-direction:column; gap:6px; position:sticky; top:0; height:100vh; overflow:auto; }
     .nav { text-align:left; background:transparent; color:var(--muted); border:1px solid transparent; }
-    .nav.active { background:#172342; color:var(--text); border-color:var(--line); }
-    main { flex:1; padding:18px; min-width:0; }
-    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:10px; }
+    .nav.active { background:#172554; color:#fff; border-color:#3b82f6; }
+    main { flex:1; padding:16px; min-width:0; }
+    .grid2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:12px; }
+    .grid3 { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:8px; }
     .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
-    .perm-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:8px; margin:10px 0; }
-    .perm { display:flex; align-items:center; gap:8px; background:var(--panel2); border:1px solid var(--line); border-radius:10px; padding:9px 10px; font-size:13px; }
-    .perm input { width:auto; margin:0; }
-    .table-wrap { overflow:auto; }
-    table { width:100%; border-collapse:collapse; font-size:13px; }
-    th, td { border-bottom:1px solid var(--line); padding:8px; text-align:left; vertical-align:top; }
-    .msg { font-size:13px; color:var(--warn); margin-top:8px; white-space:pre-wrap; }
+    .tag { font-size:11px; font-weight:700; padding:3px 8px; border-radius:999px; background:var(--box); color:var(--gold); }
+    .sw { display:flex; align-items:center; justify-content:space-between; background:var(--dark); border-left:4px solid var(--ok); padding:8px 12px; border-radius:10px; margin-bottom:7px; }
+    .sw input { width:auto; transform:scale(1.2); }
+    .perm-box { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:8px; margin:10px 0; }
+    .perm-item { display:flex; align-items:center; gap:8px; background:var(--dark); border:1px solid var(--line); padding:8px 10px; border-radius:10px; font-size:12.5px; }
+    .perm-item input { width:auto; }
+    .msg { font-size:12.5px; color:var(--gold); margin-top:8px; white-space:pre-wrap; }
+    .avatar { width:58px; height:58px; border-radius:50%; object-fit:cover; border:2px solid var(--gold); background:var(--box); }
     @media (max-width:860px) { .app { flex-direction:column; } aside { width:100%; height:auto; position:static; } }
   </style>
 </head>
 <body>
   <section id="loginView" class="login-wrap">
-    <div class="card" style="width:100%;max-width:410px;">
-      <h2 style="margin:0 0 4px;">GameID Bazaar Admin</h2>
-      <p style="margin:0 0 12px;color:var(--muted);font-size:13px;">Owner, Admin, Manager ও Moderator লগইন</p>
+    <div class="card" style="width:100%;max-width:400px;">
+      <h2 style="margin:0 0 4px;color:var(--gold);">VIP Admin Login</h2>
+      <p style="margin:0 0 12px;color:var(--muted);font-size:13px;">Owner এবং অনুমোদিত Admin/Sub-Admin</p>
       <label>Email <input id="email" type="email" /></label>
       <label style="display:block;margin-top:10px;">Password <input id="pass" type="password" /></label>
       <button id="loginBtn" style="margin-top:14px;">লগইন</button>
@@ -48,123 +52,155 @@
 
   <section id="appView" class="app hidden">
     <aside>
-      <div style="font-weight:800;font-size:16px;">Full Control Panel</div>
-      <div id="sessionInfo" style="font-size:12px;color:var(--accent);margin-bottom:6px;"></div>
-      <button class="nav active" data-tab="dash">ওভারভিউ</button>
-      <button class="nav" data-tab="users" data-perm="users_view">ইউজার (ফুল এডিট ও ব্যান)</button>
-      <button class="nav" data-tab="posts" data-perm="posts_moderate">পোস্ট (এডিট ও ডিলিট)</button>
-      <button class="nav" data-tab="finance" data-perm="withdraw_manage">উইথড্র ও ডিপোজিট</button>
-      <button class="nav" data-tab="media" data-perm="app_config">নোটিস, স্লাইডার ও পেমেন্ট</button>
-      <button class="nav" data-tab="market" data-perm="complaints_manage">কমপ্লেইন্ট, ব্যাজ ও ID Buy</button>
-      <button class="nav" data-tab="apk" data-perm="apk_manage">APK কনফিগ</button>
-      <button class="nav" data-tab="staff" data-owner-only="true">অ্যাডমিন / সাব-অ্যাডমিন</button>
-      <button class="nav" data-tab="raw" data-owner-only="true">Raw Node Inspector</button>
+      <div style="font-weight:800;color:var(--gold);">VIP ADMIN CONTROL</div>
+      <div id="sessionBadge" style="font-size:12px;color:var(--sky);margin-bottom:6px;"></div>
+      <button class="nav active" data-tab="users" data-perm="users_view">All Users & Control</button>
+      <button class="nav" data-tab="finance" data-perm="withdraw_manage">Withdraw & AddMoney</button>
+      <button class="nav" data-tab="posts" data-perm="posts_moderate">Posts & Complaints</button>
+      <button class="nav" data-tab="plans" data-perm="app_config">Plans, Notice & APK</button>
+      <button class="nav" data-tab="staff" data-owner-only="true">Admin / Field Permissions</button>
       <button id="logoutBtn" class="sec" style="margin-top:auto;">লগআউট</button>
     </aside>
 
     <main>
-      <div id="tab-dash" class="tab">
-        <div class="grid" id="statsGrid"></div>
+      <div id="tab-users" class="tab">
         <div class="card">
-          <h3>দ্রুত স্ট্যাটাস</h3>
-          <div id="dashMsg" class="msg"></div>
-        </div>
-      </div>
-
-      <div id="tab-users" class="tab hidden card">
-        <h3>ইউজার ম্যানেজমেন্ট (সব তথ্য দেখা, এডিট ও ব্যান)</h3>
-        <input id="userFilter" placeholder="UID, নাম, ফোন বা ইমেইল দিয়ে খুঁজুন..." />
-        <div class="table-wrap"><table><thead><tr><th>UID</th><th>সারসংক্ষেপ</th><th>ব্যান</th><th>অ্যাকশন</th></tr></thead><tbody id="usersTbody"></tbody></table></div>
-        <div id="userEditor" class="card hidden" style="margin-top:14px;">
-          <h4>ইউজার এডিটর: <span id="editUidLabel"></span></h4>
-          <div id="userFieldsBox" class="grid"></div>
-          <div class="row" style="margin-top:10px;">
-            <button id="saveUserBtn" class="ok sm">সব ফিল্ড সেভ</button>
-            <button id="closeUserBtn" class="sec sm">বন্ধ</button>
+          <div class="row" style="justify-content:space-between;">
+            <div>
+              <h3 style="margin:0;">All Users</h3>
+              <div style="font-size:12px;color:var(--muted);">Email / UID Swap Filter • Tap user to open VIP Control</div>
+            </div>
+            <button id="swapBtn" class="sec sm">Email → UID</button>
           </div>
-          <div id="userMsg" class="msg"></div>
+          <div class="row" style="margin-top:10px;">
+            <input id="searchEmail" placeholder="Find by Email Address..." />
+            <input id="searchUid" class="hidden" placeholder="Find by User UID..." style="color:var(--sky);" />
+          </div>
+          <div id="userListBox" style="margin-top:12px;"></div>
         </div>
-      </div>
 
-      <div id="tab-posts" class="tab hidden card">
-        <h3>পোস্ট কন্ট্রোল (`Nxuri_Publish`)</h3>
-        <div class="table-wrap"><table><thead><tr><th>Key</th><th>JSON ডেটা</th><th>অ্যাকশন</th></tr></thead><tbody id="postsTbody"></tbody></table></div>
-        <div id="postEditor" class="card hidden" style="margin-top:12px;">
-          <h4>পোস্ট এডিট: <span id="editPostKey"></span></h4>
-          <textarea id="postJsonInput" rows="8"></textarea>
-          <div class="row" style="margin-top:8px;">
-            <button id="savePostBtn" class="ok sm">পোস্ট আপডেট</button>
-            <button id="closePostBtn" class="sec sm">বাতিল</button>
+        <div id="inspector" class="hidden">
+          <div class="card">
+            <div class="row" style="justify-content:space-between;">
+              <div class="row">
+                <img id="inspAvatar" class="avatar" alt="" />
+                <div>
+                  <div style="font-size:11px;color:var(--gold);font-weight:700;">VIP ADMIN USER CONTROL</div>
+                  <div id="inspName" style="font-size:18px;font-weight:800;"></div>
+                  <div id="inspUid" style="font-size:12px;color:var(--muted);cursor:pointer;" title="Copy UID"></div>
+                </div>
+              </div>
+              <div class="row">
+                <span id="inspBadgeTag" class="tag">No Badge</span>
+                <button id="closeInspector" class="sec sm">বন্ধ</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid2">
+            <div class="card">
+              <div style="color:var(--gold);font-size:12px;font-weight:700;margin-bottom:8px;">WALLET & TREASURY</div>
+              <div id="walletFields"></div>
+            </div>
+            <div class="card">
+              <div style="color:var(--sky);font-size:12px;font-weight:700;margin-bottom:8px;">IDENTITY & CREDENTIALS</div>
+              <div id="identityFields"></div>
+            </div>
+          </div>
+
+          <div class="grid2">
+            <div class="card">
+              <div style="color:var(--pur);font-size:12px;font-weight:700;margin-bottom:8px;">PERSONAL PROFILE</div>
+              <div id="profileFields"></div>
+            </div>
+            <div class="card">
+              <div style="color:var(--ok);font-size:12px;font-weight:700;margin-bottom:8px;">ACTIVITY, COUNTERS & LIMITS</div>
+              <div id="counterFields"></div>
+            </div>
+          </div>
+
+          <div class="grid2">
+            <div class="card">
+              <div style="color:var(--sky);font-size:12px;font-weight:700;margin-bottom:8px;">BADGE SUBSCRIPTION (7D / 30D / 365D)</div>
+              <div id="badgeExpiryText" style="font-size:12px;color:var(--muted);margin-bottom:8px;"></div>
+              <div class="row" style="margin-bottom:8px;">
+                <select id="badgeColorSel">
+                  <option value="false">No Badge (Cancel)</option>
+                  <option value="blue">Blue Badge</option>
+                  <option value="green">Green Badge</option>
+                  <option value="red">Red Badge</option>
+                </select>
+                <select id="badgePlanSel">
+                  <option value="weekly">Weekly (7 Days)</option>
+                  <option value="monthly">Monthly (1 Month)</option>
+                  <option value="yearly">Yearly (1 Year)</option>
+                </select>
+              </div>
+              <button id="applyBadgeBtn" class="ok">Apply Badge Subscription</button>
+            </div>
+
+            <div class="card">
+              <div style="color:var(--gold);font-size:12px;font-weight:700;margin-bottom:8px;">CREATOR PLAN & 16D WITHDRAW LOCK</div>
+              <div id="creatorExpiryText" style="font-size:12px;color:var(--muted);margin-bottom:8px;"></div>
+              <div class="row" style="margin-bottom:8px;">
+                <select id="creatorPlanSel">
+                  <option value="weekly">Weekly (7 Days)</option>
+                  <option value="monthly">Monthly (1 Month)</option>
+                  <option value="yearly">Yearly (1 Year)</option>
+                </select>
+                <button id="applyCreatorBtn" class="ok sm">Activate Creator</button>
+              </div>
+              <button id="lock16Btn" class="bad" style="margin-top:6px;">🔒 Withdraw Lock Now (16 Days)</button>
+              <div id="lock16Status" class="msg"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div style="color:var(--gold);font-size:12px;font-weight:700;margin-bottom:8px;">QUICK ACCESS TOGGLES (13 SWITCHES)</div>
+            <div id="switchesBox" class="grid2"></div>
           </div>
         </div>
       </div>
 
       <div id="tab-finance" class="tab hidden card">
-        <h3>উইথড্র (`user_money_out`) ও ডিপোজিট (`AddMoney`)</h3>
-        <div class="table-wrap"><table><thead><tr><th>Node/Key</th><th>তথ্য</th><th>অ্যাকশন</th></tr></thead><tbody id="financeTbody"></tbody></table></div>
+        <h3>Withdraw (`user_money_out`) & AddMoney</h3>
+        <div id="financeBox"></div>
       </div>
 
-      <div id="tab-media" class="tab hidden card">
-        <h3>নোটিস, স্লাইডার ও পেমেন্ট সেটিংস</h3>
-        <div class="grid">
-          <label>Home_Notice <textarea id="inNotice" rows="2"></textarea></label>
-          <label>payment_number <input id="inPayNum" /></label>
-          <label>minimum_deposit_trx <input id="inMinTrx" /></label>
-          <label>maintenance (true/false) <select id="inMaint"><option value="false">false</option><option value="true">true</option></select></label>
-        </div>
-        <button id="saveMediaCfgBtn" class="ok sm" style="margin-top:10px;">কনফিগ সেভ</button>
-        <div class="grid" style="margin-top:14px;">
-          <div><h4>Slider_Img (JSON)</h4><textarea id="inSlider" rows="6"></textarea><button id="saveSliderBtn" class="sm">স্লাইডার সেভ</button></div>
-          <div><h4>home_screen_slider (JSON)</h4><textarea id="inHomeSlider" rows="6"></textarea><button id="saveHomeSliderBtn" class="sm">হোম স্লাইডার সেভ</button></div>
-        </div>
+      <div id="tab-posts" class="tab hidden card">
+        <h3>Posts (`Nxuri_Publish`) & Complaints (`complaint_data`)</h3>
+        <div id="postsBox"></div>
       </div>
 
-      <div id="tab-market" class="tab hidden card">
-        <h3>কমপ্লেইন্ট, Verified Badge ও ID Buy</h3>
-        <div class="grid">
-          <div><h4>complaint_data</h4><div id="complaintsBox" class="msg"></div></div>
-          <div><h4>Verified_Badge_73 (UID যোগ/মুছুন)</h4><input id="badgeUid" placeholder="User UID" /><div class="row" style="margin-top:6px;"><button id="addBadgeBtn" class="ok sm">Badge দিন</button><button id="delBadgeBtn" class="bad sm">Badge সরান</button></div></div>
+      <div id="tab-plans" class="tab hidden card">
+        <h3>Plan Prices (`user_plan/buy`), Notice & APK Config</h3>
+        <div class="grid2">
+          <label>Home_Notice <textarea id="cfgNotice" rows="2"></textarea></label>
+          <label>APK Download URL <input id="cfgApkUrl" /></label>
+          <label>APK Version <input id="cfgApkVer" /></label>
+          <label>APK Size <input id="cfgApkSize" /></label>
         </div>
-      </div>
-
-      <div id="tab-apk" class="tab hidden card">
-        <h3>APK / App Update (`app_config/apk` & `update_app`)</h3>
-        <div class="grid">
-          <label>Version <input id="apkVer" /></label>
-          <label>Size <input id="apkSize" /></label>
-          <label>Download URL <input id="apkUrl" /></label>
-        </div>
-        <div class="row" style="margin-top:10px;">
-          <button id="saveApkBtn" class="ok sm">সেভ</button>
-          <button id="delApkBtn" class="bad sm">ডিলিট</button>
-        </div>
+        <button id="saveCfgBtn" class="ok sm" style="margin-top:10px;">সেভ করুন</button>
       </div>
 
       <div id="tab-staff" class="tab hidden card">
-        <h3>অ্যাডমিন / সাব-অ্যাডমিন রোল ও পারমিশন</h3>
+        <h3>Admin / Sub-Admin রোল ও ফিল্ড-ভিত্তিক পারমিশন</h3>
         <div class="row">
-          <input id="staffUid" placeholder="Firebase Auth UID" style="max-width:310px;" />
-          <select id="staffPreset" style="max-width:210px;">
+          <input id="staffUid" placeholder="Firebase Auth UID" style="max-width:300px;" />
+          <select id="staffPreset" style="max-width:220px;">
             <option value="custom">Preset বেছে নিন</option>
-            <option value="admin">Admin (প্রায় সব টিক)</option>
-            <option value="manager">Manager (ফাইন্যান্স + ইউজার)</option>
-            <option value="moderator">Moderator (পোস্ট + কমপ্লেইন্ট)</option>
-            <option value="withdraw_only">Withdraw Staff (শুধু উইথড্র)</option>
+            <option value="admin">Admin (সব ফিল্ড + টগল)</option>
+            <option value="manager">Manager (Wallet + Ban + View)</option>
+            <option value="moderator">Moderator (Name/DOB Edit + Posts)</option>
+            <option value="withdraw_only">Withdraw Staff (শুধু Withdraw)</option>
           </select>
-          <button id="saveStaffBtn" class="ok sm">সেভ</button>
+          <button id="saveStaffBtn" class="ok sm">পারমিশন সেভ</button>
         </div>
-        <div id="staffPermsGrid" class="perm-grid"></div>
+        <div style="font-size:12px;color:var(--gold);margin-top:10px;">Module Permissions</div>
+        <div id="modPermsBox" class="perm-box"></div>
+        <div style="font-size:12px;color:var(--sky);margin-top:10px;">Field View & Edit Permissions (যেটা টিক দেবেন না, সেটা লুকানো বা লক থাকবে)</div>
+        <div id="fieldPermsBox" class="perm-box"></div>
         <div id="staffMsg" class="msg"></div>
-      </div>
-
-      <div id="tab-raw" class="tab hidden card">
-        <h3>Raw Node Inspector (Owner Only)</h3>
-        <div class="row">
-          <input id="rawPath" placeholder="যেমন: gm id বা upload_id_data" style="max-width:320px;" />
-          <button id="loadRawBtn" class="sec sm">লোড</button>
-          <button id="saveRawBtn" class="ok sm">সেভ JSON</button>
-        </div>
-        <textarea id="rawJson" rows="12" style="margin-top:10px;"></textarea>
       </div>
     </main>
   </section>
@@ -175,228 +211,283 @@
     import { getDatabase, ref, get, set, update, remove, push } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
     const OWNER_UID = "SgLsqy8FuxMj9py6kaPRFCqzfRv1";
-    const PERMS = [
-      ["users_view", "ইউজার দেখা"],
-      ["users_edit", "ইউজার এডিট"],
-      ["users_ban", "ইউজার ব্যান/আনব্যান"],
-      ["posts_moderate", "পোস্ট এডিট/ডিলিট"],
-      ["withdraw_manage", "উইথড্র কন্ট্রোল"],
-      ["deposit_manage", "ডিপোজিট কন্ট্রোল"],
-      ["complaints_manage", "কমপ্লেইন্ট ও ব্যাজ"],
-      ["app_config", "নোটিস/স্লাইডার/পেমেন্ট"],
-      ["apk_manage", "APK কনফিগ"]
+    const USER_NODE = "ibasu customer app";
+    const HISTORY_NODE = "user_history";
+    const BADGE_NODE = "Verified_Badge_73";
+    const PLAN_NODE = "user_plan";
+
+    const MOD_PERMS = ["users_view","withdraw_manage","deposit_manage","posts_moderate","complaints_manage","app_config","apk_manage","badge_manage","creator_manage"];
+    const FIELD_KEYS = [
+      ["Frist Name","First Name","text"],["Last Name","Last Name","text"],["Email","Email","text"],["PIN","PIN","text"],
+      ["Number","Phone","text"],["Birth Day","Birth Day","date"],["Din","Religion","text"],["Gender","Gender","text"],
+      ["Withraw Balance","Main Balance","number"],["Balance","Pending Balance","number"],["Coins","Coins","number"],
+      ["Add Money Tk","Add Money Tk","number"],["Withdraw Tk","Withdraw Tk","number"],
+      ["Total Complaint","Total Complaint","number"],["Total Add Money","Total Add Money","number"],["Total Withraw","Total Withraw","number"],
+      ["Total ID Buy","Total ID Buy","number"],["ID Post","ID Post","number"],["post limit","Post Limit","text"],
+      ["Followers","Followers","number"],["Following","Following","number"],["Liked","Liked","number"],["Like","Like","number"],["Review","Review","number"],
+      ["Profile","Profile URL","text"],["status","Status","text"]
+    ];
+    const SWITCHES = [
+      ["Account Active","Account Active","true","false"],
+      ["Suspension","Account Suspended","true","false"],
+      ["Device ID","Device Bind","bound",""],
+      ["Account Type","User Account","user","admin"],
+      ["Creator","Creator Account","true","false"],
+      ["Number Verified","Number Lock","true","false"],
+      ["Email Verified","DOB Lock","true","false"],
+      ["AddMoney Lock","AddMoney Unlocked","true","false"],
+      ["Withdraw Lock","Withdraw Unlocked","true","false"],
+      ["Buyer Lock","Buyer Unlocked","true","false"],
+      ["Chat Lock","Chat Unlocked","true","false"],
+      ["Premium","Premium Active","true","false"],
+      ["fingerprint","Fingerprint ON","true","false"]
     ];
     const PRESETS = {
-      admin: { users_view:1, users_edit:1, users_ban:1, posts_moderate:1, withdraw_manage:1, deposit_manage:1, complaints_manage:1, app_config:1, apk_manage:0 },
-      manager: { users_view:1, users_edit:0, users_ban:1, posts_moderate:0, withdraw_manage:1, deposit_manage:1, complaints_manage:1, app_config:0, apk_manage:0 },
-      moderator: { users_view:1, users_edit:0, users_ban:0, posts_moderate:1, withdraw_manage:0, deposit_manage:0, complaints_manage:1, app_config:0, apk_manage:0 },
-      withdraw_only: { users_view:0, users_edit:0, users_ban:0, posts_moderate:0, withdraw_manage:1, deposit_manage:0, complaints_manage:0, app_config:0, apk_manage:0 }
+      admin: { mod: Object.fromEntries(MOD_PERMS.map(k => [k, true])), fields: Object.fromEntries(FIELD_KEYS.map(([k]) => [k, { view: true, edit: true }])) },
+      manager: { mod: { users_view:true, withdraw_manage:true, deposit_manage:true, badge_manage:true }, fields: { "Frist Name":{view:true,edit:false}, "Number":{view:true,edit:false}, "Withraw Balance":{view:true,edit:true}, "Balance":{view:true,edit:true} } },
+      moderator: { mod: { users_view:true, posts_moderate:true, complaints_manage:true }, fields: { "Frist Name":{view:true,edit:true}, "Last Name":{view:true,edit:true}, "Birth Day":{view:true,edit:true}, "Number":{view:true,edit:false}, "Email":{view:true,edit:false} } },
+      withdraw_only: { mod: { withdraw_manage:true }, fields: { "Withraw Balance":{view:true,edit:false} } }
     };
 
     let cfg = window.FIREBASE_CONFIG || null;
-    if (!cfg) {
-      try { const m = await import("../firebase-config.js"); cfg = m.firebaseConfig || m.default || null; } catch (_) {}
-    }
+    if (!cfg) { try { const m = await import("../firebase-config.js"); cfg = m.firebaseConfig || m.default || null; } catch (_) {} }
     const app = cfg ? initializeApp(cfg) : null;
     const auth = app ? getAuth(app) : null;
     const db = app ? getDatabase(app) : null;
 
-    let role = null, perms = {}, usersCache = {}, activeEditUid = null, activePostKey = null;
+    let role = null, modPerms = {}, fieldPerms = {}, users = {}, planBuy = {}, badgeUrls = {}, activeUid = null, searchMode = "email";
 
-    const permsGrid = document.getElementById("staffPermsGrid");
-    permsGrid.innerHTML = PERMS.map(([k, lbl]) => `<label class="perm"><input type="checkbox" data-p="${k}" /><span>${lbl}</span></label>`).join("");
+    // Build Staff Permission UI
+    modPermsBox.innerHTML = MOD_PERMS.map(k => `<label class="perm-item"><input type="checkbox" data-mp="${k}" /><span>${k}</span></label>`).join("");
+    fieldPermsBox.innerHTML = FIELD_KEYS.map(([k, lbl]) => `
+      <div class="perm-item" style="justify-content:space-between;">
+        <span>${lbl}</span>
+        <span class="row" style="gap:6px;">
+          <label><input type="checkbox" data-fv="${k}" />V</label>
+          <label><input type="checkbox" data-fe="${k}" />E</label>
+        </span>
+      </div>`).join("");
 
-    document.getElementById("staffPreset").onchange = (e) => {
-      const p = PRESETS[e.target.value] || {};
-      document.querySelectorAll("#staffPermsGrid input").forEach(cb => cb.checked = !!p[cb.dataset.p]);
+    staffPreset.onchange = () => {
+      const p = PRESETS[staffPreset.value];
+      if (!p) return;
+      document.querySelectorAll("[data-mp]").forEach(cb => cb.checked = !!p.mod[cb.dataset.mp]);
+      document.querySelectorAll("[data-fv]").forEach(cb => cb.checked = !!p.fields?.[cb.dataset.fv]?.view);
+      document.querySelectorAll("[data-fe]").forEach(cb => cb.checked = !!p.fields?.[cb.dataset.fe]?.edit);
     };
 
-    const can = (k) => role === "owner" || !!perms[k];
-    const logAudit = (action, data) => auth?.currentUser && push(ref(db, "admin_audit_logs"), { by: auth.currentUser.uid, role, action, data, at: Date.now() }).catch(()=>{});
+    const canMod = (k) => role === "owner" || !!modPerms[k];
+    const canFieldView = (k) => role === "owner" || !!fieldPerms?.[k]?.view;
+    const canFieldEdit = (k) => role === "owner" || (!!fieldPerms?.[k]?.view && !!fieldPerms?.[k]?.edit);
 
-    document.getElementById("loginBtn").onclick = async () => {
-      try { await signInWithEmailAndPassword(auth, email.value.trim(), pass.value); }
-      catch (e) { loginMsg.textContent = e.message; }
-    };
+    async function pushHistory(uid, hold, trxId, amount, status) {
+      const k = push(ref(db, HISTORY_NODE)).key;
+      const dateStr = new Date().toLocaleString("en-GB", { day:"2-digit", month:"short", year:"numeric", hour:"2-digit", minute:"2-digit", hour12:true });
+      await update(ref(db, `${HISTORY_NODE}/${k}`), { Hold: hold, Number: "", TrxId: trxId, Amount: String(amount), Status: status, date: dateStr, Uid: uid, Key: k });
+    }
+
+    loginBtn.onclick = async () => { try { await signInWithEmailAndPassword(auth, email.value.trim(), pass.value); } catch (e) { loginMsg.textContent = e.message; } };
     logoutBtn.onclick = () => signOut(auth);
 
     onAuthStateChanged(auth, async (u) => {
       if (!u) { appView.classList.add("hidden"); loginView.classList.remove("hidden"); return; }
       const rSnap = await get(ref(db, `admin_roles/${u.uid}`));
       role = u.uid === OWNER_UID ? "owner" : rSnap.val();
-      if (role !== "owner" && role !== "admin") {
-        await signOut(auth);
-        loginMsg.textContent = "আপনার অ্যাকাউন্টে Admin/Owner পারমিশন নেই।";
-        return;
-      }
-      const pSnap = await get(ref(db, `admin_permissions/${u.uid}`));
-      perms = role === "owner" ? Object.fromEntries(PERMS.map(([k]) => [k, true])) : (pSnap.val() || {});
-      sessionInfo.textContent = `${role.toUpperCase()} • ${u.email}`;
-
-      document.querySelectorAll("[data-perm]").forEach(el => el.classList.toggle("hidden", !can(el.dataset.perm)));
+      if (role !== "owner" && role !== "admin") { await signOut(auth); loginMsg.textContent = "আপনার অ্যাকাউন্টে Admin/Owner পারমিশন নেই।"; return; }
+      modPerms = role === "owner" ? Object.fromEntries(MOD_PERMS.map(k => [k, true])) : ((await get(ref(db, `admin_permissions/${u.uid}`))).val() || {});
+      fieldPerms = role === "owner" ? Object.fromEntries(FIELD_KEYS.map(([k]) => [k, { view:true, edit:true }])) : ((await get(ref(db, `admin_field_permissions/${u.uid}`))).val() || {});
+      sessionBadge.textContent = `${role.toUpperCase()} • ${u.email}`;
+      document.querySelectorAll("[data-perm]").forEach(el => el.classList.toggle("hidden", !canMod(el.dataset.perm)));
       document.querySelectorAll("[data-owner-only]").forEach(el => el.classList.toggle("hidden", role !== "owner"));
-
-      loginView.classList.add("hidden");
-      appView.classList.remove("hidden");
-      loadAll();
+      loginView.classList.add("hidden"); appView.classList.remove("hidden");
+      await loadData();
     });
 
-    document.querySelectorAll(".nav[data-tab]").forEach(btn => {
-      btn.onclick = () => {
-        document.querySelectorAll(".nav[data-tab]").forEach(b => b.classList.remove("active"));
-        btn.classList.add("active");
-        document.querySelectorAll(".tab").forEach(t => t.classList.add("hidden"));
-        document.getElementById(`tab-${btn.dataset.tab}`).classList.remove("hidden");
-      };
+    document.querySelectorAll(".nav[data-tab]").forEach(btn => btn.onclick = () => {
+      document.querySelectorAll(".nav[data-tab]").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      document.querySelectorAll(".tab").forEach(t => t.classList.add("hidden"));
+      document.getElementById(`tab-${btn.dataset.tab}`).classList.remove("hidden");
     });
 
-    async function safeGet(path) { try { return (await get(ref(db, path))).val(); } catch (_) { return null; } }
+    async function safeGet(p) { try { return (await get(ref(db, p))).val(); } catch (_) { return null; } }
 
-    async function loadAll() {
-      usersCache = (can("users_view") ? await safeGet("ibasu customer app") : {}) || {};
-      const posts = (can("posts_moderate") ? await safeGet("Nxuri_Publish") : {}) || {};
-      const withdraw = (can("withdraw_manage") ? await safeGet("user_money_out") : {}) || {};
-      const deposit = (can("deposit_manage") ? await safeGet("AddMoney") : {}) || {};
-      const complaints = (can("complaints_manage") ? await safeGet("complaint_data") : {}) || {};
-
-      statsGrid.innerHTML = [
-        ["ইউজার", Object.keys(usersCache).length],
-        ["পোস্ট", Object.keys(posts).length],
-        ["উইথড্র", Object.keys(withdraw).length],
-        ["ডিপোজিট", Object.keys(deposit).length],
-        ["কমপ্লেইন্ট", Object.keys(complaints).length]
-      ].map(([l, v]) => `<div class="card"><div style="color:var(--muted);font-size:12px;">${l}</div><div style="font-size:22px;font-weight:800;">${v}</div></div>`).join("");
-
+    async function loadData() {
+      users = (canMod("users_view") ? await safeGet(USER_NODE) : {}) || {};
+      planBuy = (await safeGet(`${PLAN_NODE}/buy`)) || {};
+      badgeUrls = (await safeGet(`${BADGE_NODE}/V Badge`)) || {};
       renderUsers();
-      renderPosts(posts);
-      renderFinance(withdraw, deposit);
-      complaintsBox.textContent = JSON.stringify(complaints, null, 2);
-
-      if (can("app_config")) {
-        inNotice.value = (await safeGet("Home_Notice")) || "";
-        inPayNum.value = (await safeGet("payment_number")) || "";
-        inMinTrx.value = (await safeGet("minimum_deposit_trx")) || "";
-        inMaint.value = String(!!(await safeGet("maintenance")));
-        inSlider.value = JSON.stringify((await safeGet("Slider_Img")) || {}, null, 2);
-        inHomeSlider.value = JSON.stringify((await safeGet("home_screen_slider")) || {}, null, 2);
-      }
-      if (can("apk_manage")) {
+      if (canMod("withdraw_manage") || canMod("deposit_manage")) renderFinance();
+      if (canMod("posts_moderate") || canMod("complaints_manage")) renderPosts();
+      if (canMod("app_config") || canMod("apk_manage")) {
+        cfgNotice.value = (await safeGet("Home_Notice")) || "";
         const apk = (await safeGet("app_config/apk")) || {};
-        apkVer.value = apk.version || ""; apkSize.value = apk.size || ""; apkUrl.value = apk.url || "";
+        cfgApkUrl.value = apk.url || ""; cfgApkVer.value = apk.version || ""; cfgApkSize.value = apk.size || "";
       }
     }
 
-    function isBannedUser(u) {
-      return !!(u?.Banned === true || u?.banned === true || String(u?.Status || u?.status || "").toLowerCase() === "banned");
-    }
+    swapBtn.onclick = () => {
+      searchMode = searchMode === "email" ? "uid" : "email";
+      searchEmail.classList.toggle("hidden", searchMode !== "email");
+      searchUid.classList.toggle("hidden", searchMode !== "uid");
+      swapBtn.textContent = searchMode === "email" ? "Email → UID" : "UID → Email";
+      renderUsers();
+    };
+    searchEmail.oninput = renderUsers;
+    searchUid.oninput = renderUsers;
 
     function renderUsers() {
-      const q = (userFilter.value || "").toLowerCase();
-      const rows = Object.entries(usersCache).filter(([uid, u]) => !q || JSON.stringify([uid, u]).toLowerCase().includes(q));
-      usersTbody.innerHTML = rows.map(([uid, u]) => {
-        const banned = isBannedUser(u);
-        return `<tr>
-          <td>${uid}</td>
-          <td>${u?.Name || u?.name || "-"} / ${u?.Email || u?.Number || "-"} / Bal: ${u?.Balance ?? 0}</td>
-          <td>${banned ? "BANNED" : "Active"}</td>
-          <td class="row">
-            ${can("users_edit") ? `<button class="sec sm" onclick="openUser('${uid}')">এডিট</button>` : ""}
-            ${can("users_ban") ? `<button class="${banned ? "ok" : "bad"} sm" onclick="setBan('${uid}', ${!banned})">${banned ? "Unban" : "Ban"}</button>` : ""}
-          </td>
-        </tr>`;
+      const q = (searchMode === "email" ? searchEmail.value : searchUid.value).trim().toLowerCase();
+      const entries = Object.entries(users).filter(([uid, u]) => {
+        if (!q) return true;
+        const target = searchMode === "email" ? String(u?.Email || "") : String(u?.Uid || uid);
+        return target.toLowerCase().includes(q);
+      });
+      userListBox.innerHTML = entries.map(([uid, u]) => {
+        const susp = String(u?.Suspension) === "true";
+        return `<div class="subbox" onclick="openInspector('${uid}')" style="cursor:pointer;">
+          <div><b>${(u?.["Frist Name"] || "") + " " + (u?.["Last Name"] || "") || uid}</b><div style="font-size:12px;color:var(--muted);">${u?.Email || ""} • UID: ${uid}</div></div>
+          <span class="tag" style="color:${susp ? "var(--bad)" : "var(--ok)"}">${susp ? "Suspended" : "Active"}</span>
+        </div>`;
+      }).join("") || "<div class='msg'>কোনো ইউজার পাওয়া যায়নি।</div>";
+    }
+
+    function renderFieldGroup(targetEl, keys) {
+      const u = users[activeUid] || {};
+      targetEl.innerHTML = keys.filter(([k]) => canFieldView(k)).map(([k, lbl, type]) => {
+        const editable = canFieldEdit(k);
+        const val = u[k] ?? "";
+        return `<div class="subbox">
+          <div style="min-width:0;flex:1;"><div style="font-size:11px;color:var(--muted);">${lbl}</div><b>${val || "-"}</b></div>
+          ${editable ? `<button class="gold sm" onclick="editField('${k}','${lbl}','${type}')">Edit</button>` : `<span class="tag">Locked</span>`}
+        </div>`;
       }).join("");
     }
-    userFilter.oninput = renderUsers;
 
-    window.openUser = (uid) => {
-      activeEditUid = uid;
-      editUidLabel.textContent = uid;
-      const u = usersCache[uid] || {};
-      const keys = Array.from(new Set(["Name","Email","Number","Address","DOB","Balance","Withraw Balance","Account Type","Banned", ...Object.keys(u)]));
-      userFieldsBox.innerHTML = keys.map(k => `<label>${k}<input data-uk="${k}" value="${String(u[k] ?? "").replace(/"/g,"&quot;")}" /></label>`).join("");
-      userEditor.classList.remove("hidden");
+    window.openInspector = (uid) => {
+      activeUid = uid;
+      const u = users[uid] || {};
+      inspector.classList.remove("hidden");
+      inspAvatar.src = u.Profile || "../assets/profile_user.png";
+      inspName.textContent = `${u["Frist Name"] || ""} ${u["Last Name"] || ""}`.trim() || uid;
+      inspUid.textContent = `UID: ${uid} (Tap to copy)`;
+      inspUid.onclick = () => navigator.clipboard?.writeText(uid);
+      inspBadgeTag.textContent = `Badge: ${u["Verified Badge"] || "false"}`;
+
+      renderFieldGroup(walletFields, FIELD_KEYS.slice(8,13));
+      renderFieldGroup(identityFields, FIELD_KEYS.slice(0,4));
+      renderFieldGroup(profileFields, FIELD_KEYS.slice(4,8).concat([FIELD_KEYS[24], FIELD_KEYS[25]]));
+      renderFieldGroup(counterFields, FIELD_KEYS.slice(13,24));
+
+      const bExp = Number(u["Badge Expire At"] || 0);
+      badgeExpiryText.textContent = bExp > Date.now() ? `Active (${u["Badge Plan"]}) • ${Math.ceil((bExp-Date.now())/86400000)}d left` : "No active badge timer";
+      const cExp = Number(u["Creator Expire At"] || 0);
+      creatorExpiryText.textContent = String(u.Creator) === "true" ? (cExp > Date.now() ? `Creator Active (${u["Creator Plan"]})` : "Creator Active (Permanent)") : "Creator Inactive";
+      const lExp = Number(u["Withdraw Lock Until"] || 0);
+      lock16Status.textContent = lExp > Date.now() ? `Locked until ${new Date(lExp).toLocaleString()}` : "Status: Unlocked";
+
+      switchesBox.innerHTML = SWITCHES.map(([key, label, onVal, offVal]) => {
+        const cur = String(u[key] ?? "");
+        const checked = key === "Device ID" ? (cur !== "" && cur !== "false") : key === "Account Type" ? cur.toLowerCase() !== "admin" : cur === onVal;
+        return `<div class="sw"><span>${label}</span><input type="checkbox" ${checked ? "checked" : ""} onchange="toggleSwitch('${key}', this.checked, '${onVal}', '${offVal}')" /></div>`;
+      }).join("");
     };
-    closeUserBtn.onclick = () => userEditor.classList.add("hidden");
+    closeInspector.onclick = () => inspector.classList.add("hidden");
 
-    saveUserBtn.onclick = async () => {
-      const patch = {};
-      document.querySelectorAll("#userFieldsBox input").forEach(inp => {
-        let v = inp.value;
-        if (v === "true") v = true; else if (v === "false") v = false; else if (v !== "" && !isNaN(Number(v)) && inp.dataset.uk !== "Number") v = Number(v);
-        patch[inp.dataset.uk] = v;
-      });
-      await update(ref(db, `ibasu customer app/${activeEditUid}`), patch);
-      await logAudit("user_edit", { uid: activeEditUid });
-      userMsg.textContent = "ইউজার তথ্য আপডেট হয়েছে।";
-      loadAll();
+    window.editField = async (key, lbl, type) => {
+      const cur = users[activeUid]?.[key] ?? "";
+      const next = prompt(`${lbl} (${key}) পরিবর্তন করুন:`, String(cur));
+      if (next === null) return;
+      const val = type === "number" ? (Number(next) || 0) : next.trim();
+      await update(ref(db, `${USER_NODE}/${activeUid}`), { [key]: val });
+      users[activeUid][key] = val;
+      openInspector(activeUid);
     };
 
-    window.setBan = async (uid, banned) => {
-      await update(ref(db, `ibasu customer app/${uid}`), { Banned: banned, banned, status: banned ? "banned" : "active" });
-      await logAudit("user_ban", { uid, banned });
-      loadAll();
+    window.toggleSwitch = async (key, checked, onVal, offVal) => {
+      let val = checked ? onVal : offVal;
+      if (key === "Device ID") val = checked ? `device_bound_${Date.now()}` : "";
+      await update(ref(db, `${USER_NODE}/${activeUid}`), { [key]: val });
+      if (key === "Creator") {
+        await update(ref(db, `${USER_NODE}/${activeUid}`), { "Creator Plan": checked ? "permanent" : "none", "post limit": checked ? "0" : "limit_over" });
+        await pushHistory(activeUid, "Creator", checked ? "Active for Permanent" : "Deactive by Admin", "0", checked ? "Approved" : "Cancel");
+      }
+      users[activeUid][key] = val;
     };
 
-    function renderPosts(posts) {
-      postsTbody.innerHTML = Object.entries(posts).map(([k, v]) => `<tr>
-        <td>${k}</td><td>${JSON.stringify(v).slice(0,110)}</td>
-        <td class="row"><button class="sec sm" onclick="openPost('${k}')">এডিট</button><button class="bad sm" onclick="delPath('Nxuri_Publish/${k}')">ডিলিট</button></td>
-      </tr>`).join("");
+    applyBadgeBtn.onclick = async () => {
+      if (!activeUid) return;
+      const color = badgeColorSel.value, plan = badgePlanSel.value, days = plan === "yearly" ? 365 : plan === "monthly" ? 30 : 7;
+      if (color === "false") {
+        await update(ref(db, `${USER_NODE}/${activeUid}`), { "Verified Badge": "false", "Badge Plan": "none", "Badge Expire At": "0" });
+        await pushHistory(activeUid, "Verified", "Cancel by Admin", users[activeUid]?.["Badge Last Amount"] || "0", "Cancel");
+        return loadData();
+      }
+      const pKey = `${color[0].toUpperCase()}${color[1]} ${plan[0].toUpperCase()}${plan.slice(1)} Price`;
+      const fee = Number(String(planBuy[pKey] || "0").replace(/[^0-9.]/g, "")) || 0;
+      const curBal = Number(String(users[activeUid]?.["Withraw Balance"] || "0").replace(/[^0-9.]/g, "")) || 0;
+      if (fee > 0 && curBal < fee) return alert("ব্যালেন্স কম আছে।");
+      const newBal = String(Math.max(0, curBal - fee));
+      const exp = String(Date.now() + days * 86400000);
+      await update(ref(db, `${USER_NODE}/${activeUid}`), { "Verified Badge": color, "Badge Plan": plan, "Badge Last Amount": String(fee), "Badge Expire At": exp, "Withraw Balance": newBal });
+      await pushHistory(activeUid, "Verified", `${color} badge active (${plan})`, String(fee), "Complete");
+      await loadData(); openInspector(activeUid);
+    };
+
+    applyCreatorBtn.onclick = async () => {
+      if (!activeUid) return;
+      const plan = creatorPlanSel.value, days = plan === "yearly" ? 365 : plan === "monthly" ? 30 : 7;
+      const fee = Number(String(planBuy[`Cr ${plan[0].toUpperCase()}${plan.slice(1)} Price`] || "0").replace(/[^0-9.]/g, "")) || 0;
+      const limitVal = plan === "yearly" ? (planBuy["Yearly Post Limit"] || "0") : plan === "monthly" ? (planBuy["Monthly Post Limit"] || "0") : (planBuy["Weekly Post Limit"] || "0");
+      const curBal = Number(String(users[activeUid]?.["Withraw Balance"] || "0").replace(/[^0-9.]/g, "")) || 0;
+      if (fee > 0 && curBal < fee) return alert("ব্যালেন্স কম আছে।");
+      const newBal = String(Math.max(0, curBal - fee));
+      const exp = String(Date.now() + days * 86400000);
+      await update(ref(db, `${USER_NODE}/${activeUid}`), { Creator: "true", "Creator Plan": plan, "Creator Last Amount": String(fee), "Creator Expire At": exp, "post limit": String(limitVal), "Withraw Balance": newBal });
+      await pushHistory(activeUid, "Creator", `Active for ${plan}`, String(fee), "Complete");
+      await loadData(); openInspector(activeUid);
+    };
+
+    lock16Btn.onclick = async () => {
+      if (!activeUid) return;
+      const exp = String(Date.now() + 16 * 86400000);
+      await update(ref(db, `${USER_NODE}/${activeUid}`), { "Withdraw Lock": "false", "Withdraw Lock Until": exp });
+      await loadData(); openInspector(activeUid);
+    };
+
+    async function renderFinance() {
+      const w = (await safeGet("user_money_out")) || {};
+      const d = (await safeGet("AddMoney")) || {};
+      financeBox.innerHTML = [...Object.entries(w).map(([k,v]) => ["user_money_out",k,v]), ...Object.entries(d).map(([k,v]) => ["AddMoney",k,v])].map(([node,k,v]) =>
+        `<div class="subbox"><div style="font-size:12px;"><b>${node}/${k}</b><br/>${JSON.stringify(v)}</div><div class="row"><button class="ok sm" onclick="txAct('${node}/${k}','approved')">Approve</button><button class="bad sm" onclick="txAct('${node}/${k}','rejected')">Reject</button></div></div>`
+      ).join("");
     }
-    window.openPost = async (k) => { activePostKey = k; editPostKey.textContent = k; postJsonInput.value = JSON.stringify(await safeGet(`Nxuri_Publish/${k}`), null, 2); postEditor.classList.remove("hidden"); };
-    closePostBtn.onclick = () => postEditor.classList.add("hidden");
-    savePostBtn.onclick = async () => { await set(ref(db, `Nxuri_Publish/${activePostKey}`), JSON.parse(postJsonInput.value)); await logAudit("post_edit", activePostKey); postEditor.classList.add("hidden"); loadAll(); };
+    window.txAct = async (path, status) => { await update(ref(db, path), { status, updatedAt: Date.now() }); renderFinance(); };
 
-    function renderFinance(withdraw, deposit) {
-      const items = [
-        ...Object.entries(withdraw).map(([k, v]) => ["user_money_out", k, v]),
-        ...Object.entries(deposit).map(([k, v]) => ["AddMoney", k, v])
-      ];
-      financeTbody.innerHTML = items.map(([node, k, v]) => `<tr>
-        <td>${node}/${k}</td><td>${JSON.stringify(v).slice(0,110)}</td>
-        <td class="row">
-          <button class="ok sm" onclick="setTxStatus('${node}/${k}','approved')">Approve</button>
-          <button class="bad sm" onclick="setTxStatus('${node}/${k}','rejected')">Reject</button>
-        </td>
-      </tr>`).join("");
+    async function renderPosts() {
+      const p = (await safeGet("Nxuri_Publish")) || {};
+      const c = (await safeGet("complaint_data")) || {};
+      postsBox.innerHTML = [...Object.entries(p).map(([k,v]) => ["Nxuri_Publish",k,v]), ...Object.entries(c).map(([k,v]) => ["complaint_data",k,v])].map(([node,k,v]) =>
+        `<div class="subbox"><div style="font-size:12px;"><b>${node}/${k}</b><br/>${JSON.stringify(v).slice(0,140)}</div><button class="bad sm" onclick="delNode('${node}/${k}')">Delete</button></div>`
+      ).join("");
     }
-    window.setTxStatus = async (path, status) => { await update(ref(db, path), { status, updatedAt: Date.now() }); await logAudit("tx_status", { path, status }); loadAll(); };
-    window.delPath = async (path) => { await remove(ref(db, path)); await logAudit("delete", path); loadAll(); };
+    window.delNode = async (path) => { await remove(ref(db, path)); renderPosts(); };
 
-    saveMediaCfgBtn.onclick = async () => {
-      await set(ref(db, "Home_Notice"), inNotice.value);
-      await set(ref(db, "payment_number"), inPayNum.value.trim());
-      await set(ref(db, "minimum_deposit_trx"), inMinTrx.value.trim());
-      await set(ref(db, "maintenance"), inMaint.value === "true");
-      await logAudit("media_cfg", true); alert("সেভ হয়েছে");
+    saveCfgBtn.onclick = async () => {
+      await set(ref(db, "Home_Notice"), cfgNotice.value);
+      await set(ref(db, "app_config/apk"), { url: cfgApkUrl.value.trim(), version: cfgApkVer.value.trim(), size: cfgApkSize.value.trim(), updatedAt: Date.now() });
+      alert("সেভ হয়েছে");
     };
-    saveSliderBtn.onclick = async () => { await set(ref(db, "Slider_Img"), JSON.parse(inSlider.value)); await logAudit("slider_save", true); alert("সেভ হয়েছে"); };
-    saveHomeSliderBtn.onclick = async () => { await set(ref(db, "home_screen_slider"), JSON.parse(inHomeSlider.value)); await logAudit("home_slider_save", true); alert("সেভ হয়েছে"); };
-
-    addBadgeBtn.onclick = async () => { const u = badgeUid.value.trim(); if (!u) return; await set(ref(db, `Verified_Badge_73/${u}`), true); await logAudit("badge_add", u); alert("Badge দেওয়া হয়েছে"); };
-    delBadgeBtn.onclick = async () => { const u = badgeUid.value.trim(); if (!u) return; await remove(ref(db, `Verified_Badge_73/${u}`)); await logAudit("badge_del", u); alert("Badge সরানো হয়েছে"); };
-
-    saveApkBtn.onclick = async () => {
-      const payload = { version: apkVer.value.trim(), size: apkSize.value.trim(), url: apkUrl.value.trim(), updatedAt: Date.now() };
-      await set(ref(db, "app_config/apk"), payload);
-      await update(ref(db, "update_app"), { version: payload.version, url: payload.url });
-      await logAudit("apk_save", payload.version); alert("APK কনফিগ সেভ হয়েছে");
-    };
-    delApkBtn.onclick = async () => { await remove(ref(db, "app_config/apk")); await logAudit("apk_del", true); alert("APK কনফিগ ডিলিট হয়েছে"); };
 
     saveStaffBtn.onclick = async () => {
-      const uid = staffUid.value.trim();
-      if (!uid || uid === OWNER_UID) return;
-      const p = {};
-      document.querySelectorAll("#staffPermsGrid input").forEach(cb => p[cb.dataset.p] = cb.checked);
+      const uid = staffUid.value.trim(); if (!uid || uid === OWNER_UID) return;
+      const mod = {}; document.querySelectorAll("[data-mp]").forEach(cb => mod[cb.dataset.mp] = cb.checked);
+      const fld = {}; FIELD_KEYS.forEach(([k]) => fld[k] = { view: document.querySelector(`[data-fv="${k}"]`).checked, edit: document.querySelector(`[data-fe="${k}"]`).checked });
       await set(ref(db, `admin_roles/${uid}`), "admin");
-      await set(ref(db, `admin_permissions/${uid}`), p);
-      await logAudit("staff_perm", { uid, p });
-      staffMsg.textContent = `${uid}-এর রোল ও পারমিশন সেভ হয়েছে।`;
+      await set(ref(db, `admin_permissions/${uid}`), mod);
+      await set(ref(db, `admin_field_permissions/${uid}`), fld);
+      staffMsg.textContent = `${uid}-এর মডিউল ও ফিল্ড পারমিশন সেভ হয়েছে।`;
     };
-
-    loadRawBtn.onclick = async () => { rawJson.value = JSON.stringify(await safeGet(rawPath.value.trim()), null, 2); };
-    saveRawBtn.onclick = async () => { await set(ref(db, rawPath.value.trim()), JSON.parse(rawJson.value)); await logAudit("raw_save", rawPath.value.trim()); alert("Raw Node সেভ হয়েছে"); };
   </script>
 </body>
 </html>
