@@ -1,29 +1,294 @@
-// js/users.js
-import { ctx, canView, canEdit, dbUpdate } from "./firebase-init.js";
-const KEYS = ["Frist Name","Last Name","Email","PIN","Number","Birth Day","Withraw Balance","Balance","Coins","status"];
-export function initUsers() {
-  const list = document.getElementById("userListBox");
-  const insp = document.getElementById("inspector");
+import { ctx, canView, canEdit, safeGet, dbUpdate, USER_NODE } from "./firebase-init.js";
+import { getDatabase, ref, push, update } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+const HISTORY_NODE = "user_history";
+const PLAN_NODE = "user_plan";
+const WITHDRAW_NODE = "user_money_out";
+
+const FIELD_KEYS = [
+  ["Frist Name","First Name","text"],["Last Name","Last Name","text"],["Email","Email","text"],["PIN","PIN","text"],
+  ["Number","Phone","text"],["Birth Day","Birth Day","date"],["Din","Religion","text"],["Gender","Gender","text"],
+  ["Withraw Balance","Main Balance","number"],["Balance","Pending Balance","number"],["Coins","Coins","number"],
+  ["Add Money Tk","Add Money Tk","number"],["Withdraw Tk","Withdraw Tk","number"],
+  ["Total Complaint","Total Complaint","number"],["Total Add Money","Total Add Money","number"],["Total Withraw","Total Withraw","number"],
+  ["Total ID Buy","Total ID Buy","number"],["ID Post","ID Post","number"],["post limit","Post Limit","text"],
+  ["Followers","Followers","number"],["Following","Following","number"],["Liked","Liked","number"],["Like","Like","number"],["Review","Review","number"],
+  ["Profile","Profile URL","text"],["status","Status","text"]
+];
+
+const SWITCHES = [
+  ["Account Active","Account Active","true","false"],
+  ["Suspension","Account Suspended","true","false"],
+  ["Device ID","Device Bind","bound",""],
+  ["Account Type","User Account","user","admin"],
+  ["Creator","Creator Account","true","false"],
+  ["Number Verified","Number Lock","true","false"],
+  ["Email Verified","DOB Lock","true","false"],
+  ["AddMoney Lock","AddMoney Unlocked","true","false"],
+  ["Withdraw Lock","Withdraw Unlocked","true","false"],
+  ["Buyer Lock","Buyer Unlocked","true","false"],
+  ["Chat Lock","Chat Unlocked","true","false"],
+  ["Premium","Premium Active","true","false"],
+  ["fingerprint","Fingerprint ON","true","false"]
+];
+
+let activeUid = null;
+let planBuy = {};
+let searchMode = "email";
+
+function canSwitchEdit(key) {
+  if (ctx.role === "owner") return true;
+  const swPerms = ctx.switchPerms || {};
+  return !!swPerms[key];
+}
+
+async function pushHistory(uid, hold, trxId, amount, status) {
+  const db = getDatabase();
+  const k = push(ref(db, HISTORY_NODE)).key;
+  const dateStr = new Date().toLocaleString("en-GB", {
+    day:"2-digit", month:"short", year:"numeric", hour:"2-digit", minute:"2-digit", hour12:true
+  });
+  await update(ref(db, `${HISTORY_NODE}/${k}`), {
+    Hold: hold, Number: "", TrxId: trxId, Amount: String(amount), Status: status, date: dateStr, Uid: uid, Key: k
+  });
+}
+
+export async function initUsers() {
+  planBuy = (await safeGet(`${PLAN_NODE}/buy`)) || {};
+  const listEl = document.getElementById("userListBox");
+  const inspEl = document.getElementById("inspector");
   const sEmail = document.getElementById("searchEmail");
   const sUid = document.getElementById("searchUid");
-  const swap = document.getElementById("swapBtn");
-  let mode = "email";
-  swap.onclick = () => { mode = mode === "email" ? "uid" : "email"; sEmail.classList.toggle("hidden", mode !== "email"); sUid.classList.toggle("hidden", mode !== "uid"); swap.textContent = mode === "email" ? "Email → UID" : "UID → Email"; render(); };
-  sEmail.oninput = sUid.oninput = render;
-  function render() {
-    const q = (mode === "email" ? sEmail.value : sUid.value).trim().toLowerCase();
-    const entries = Object.entries(ctx.users).filter(([uid, u]) => !q || String(mode === "email" ? (u?.Email || "") : uid).toLowerCase().includes(q));
-    list.innerHTML = entries.map(([uid, u]) => `<div class="subbox" data-uid="${uid}" style="cursor:pointer;"><div><b>${u?.["Frist Name"] || uid}</b><div class="muted">${u?.Email || ""} • ${uid}</div></div><span class="tag">${u?.status || "active"}</span></div>`).join("");
-    list.querySelectorAll("[data-uid]").forEach(el => el.onclick = () => openUser(el.dataset.uid));
-  }
-  function openUser(uid) {
-    const u = ctx.users[uid] || {};
-    insp.classList.remove("hidden");
-    insp.innerHTML = `<div class="card"><h4>${u["Frist Name"] || uid} (${uid})</h4>` + KEYS.filter(canView).map(k => `<div class="subbox"><div><div class="muted">${k}</div><b>${u[k] ?? "-"}</b></div>${canEdit(k) ? `<button class="sm" data-ek="${k}">Edit</button>` : `<span class="tag">Locked</span>`}</div>`).join("") + `</div>`;
-    insp.querySelectorAll("[data-ek]").forEach(btn => btn.onclick = async () => {
-      const k = btn.dataset.ek; const nv = prompt(`${k}:`, String(u[k] ?? "")); if (nv === null) return;
-      await dbUpdate(`ibasu customer app/${uid}`, { [k]: nv.trim() }); u[k] = nv.trim(); openUser(uid);
+  const swapBtn = document.getElementById("swapBtn");
+
+  swapBtn.onclick = () => {
+    searchMode = searchMode === "email" ? "uid" : "email";
+    sEmail.classList.toggle("hidden", searchMode !== "email");
+    sUid.classList.toggle("hidden", searchMode !== "uid");
+    swapBtn.textContent = searchMode === "email" ? "Email → UID" : "UID → Email";
+    renderList();
+  };
+  sEmail.oninput = sUid.oninput = renderList;
+
+  function renderList() {
+    const q = (searchMode === "email" ? sEmail.value : sUid.value).trim().toLowerCase();
+    const entries = Object.entries(ctx.users || {}).filter(([uid, u]) => {
+      if (!q) return true;
+      const target = searchMode === "email" ? String(u?.Email || "") : String(u?.Uid || uid);
+      return target.toLowerCase().includes(q);
+    });
+    listEl.innerHTML = entries.map(([uid, u]) => {
+      const susp = String(u?.Suspension) === "true";
+      const name = `${u?.["Frist Name"] || ""} ${u?.["Last Name"] || ""}`.trim() || uid;
+      return `<div class="subbox" data-open-uid="${uid}" style="cursor:pointer;">
+        <div><b>${name}</b><div class="muted">${u?.Email || ""} • UID: ${uid}</div></div>
+        <span class="tag">${susp ? "Suspended" : "Active"}</span>
+      </div>`;
+    }).join("") || "<div class='msg'>কোনো ইউজার পাওয়া যায়নি।</div>";
+
+    listEl.querySelectorAll("[data-open-uid]").forEach(el => {
+      el.onclick = () => openInspector(el.dataset.openUid);
     });
   }
-  render();
+
+  async function openInspector(uid) {
+    activeUid = uid;
+    const u = ctx.users[uid] || {};
+    const [allHistory, allWithdraw] = await Promise.all([
+      safeGet(HISTORY_NODE),
+      safeGet(WITHDRAW_NODE)
+    ]);
+
+    const userHist = Object.values(allHistory || {}).filter(x => String(x?.Uid || x?.uid || "") === uid).reverse();
+    const userWd = Object.values(allWithdraw || {}).filter(x => String(x?.Uid || x?.uid || "") === uid).reverse();
+
+    const bExp = Number(u["Badge Expire At"] || 0);
+    const cExp = Number(u["Creator Expire At"] || 0);
+    const lExp = Number(u["Withdraw Lock Until"] || 0);
+
+    const groupHtml = (title, items) => `
+      <div class="card">
+        <div class="tag" style="margin-bottom:8px;">${title}</div>
+        ${items.filter(([k]) => canView(k)).map(([k, lbl, type]) => {
+          const editable = canEdit(k);
+          const val = u[k] ?? "";
+          return `<div class="subbox">
+            <div><div class="muted">${lbl}</div><b>${val || "-"}</b></div>
+            ${editable ? `<button class="sm" data-edit-field="${k}" data-edit-type="${type}">Edit</button>` : `<span class="tag">View Only</span>`}
+          </div>`;
+        }).join("") || `<div class="muted">View permission নেই</div>`}
+      </div>`;
+
+    inspEl.classList.remove("hidden");
+    inspEl.innerHTML = `
+      <div class="card">
+        <div class="row between">
+          <div class="row">
+            <img src="${u.Profile || "../assets/profile_user.png"}" style="width:56px;height:56px;border-radius:50%;object-fit:cover;" alt="" />
+            <div>
+              <b>${`${u["Frist Name"] || ""} ${u["Last Name"] || ""}`.trim() || uid}</b>
+              <div class="muted" id="copyUidBtn" style="cursor:pointer;">UID: ${uid} (Copy)</div>
+            </div>
+          </div>
+          <div class="row">
+            <span class="tag">Badge: ${u["Verified Badge"] || "false"}</span>
+            <button id="closeInspBtn" class="sec sm">বন্ধ</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid2">
+        ${groupHtml("WALLET & TREASURY", FIELD_KEYS.slice(8, 13))}
+        ${groupHtml("IDENTITY & CREDENTIALS", FIELD_KEYS.slice(0, 4))}
+      </div>
+
+      <div class="grid2">
+        ${groupHtml("PERSONAL PROFILE", FIELD_KEYS.slice(4, 8).concat([FIELD_KEYS[24], FIELD_KEYS[25]]))}
+        ${groupHtml("ACTIVITY, COUNTERS & LIMITS", FIELD_KEYS.slice(13, 24))}
+      </div>
+
+      <div class="grid2">
+        <div class="card">
+          <div class="tag" style="margin-bottom:8px;">BADGE SUBSCRIPTION (7D / 30D / 365D)</div>
+          <div class="muted">${bExp > Date.now() ? `Active (${u["Badge Plan"]}) • ${Math.ceil((bExp-Date.now())/86400000)}d left` : "No active badge timer"}</div>
+          <div class="row mt-10">
+            <select id="badgeColorSel">
+              <option value="false">No Badge (Cancel)</option>
+              <option value="blue">Blue Badge</option>
+              <option value="green">Green Badge</option>
+              <option value="red">Red Badge</option>
+            </select>
+            <select id="badgePlanSel">
+              <option value="weekly">Weekly (7 Days)</option>
+              <option value="monthly">Monthly (1 Month)</option>
+              <option value="yearly">Yearly (1 Year)</option>
+            </select>
+          </div>
+          <button id="applyBadgeBtn" class="ok mt-10">Apply Badge Subscription</button>
+        </div>
+
+        <div class="card">
+          <div class="tag" style="margin-bottom:8px;">CREATOR PLAN & 16D WITHDRAW LOCK</div>
+          <div class="muted">${String(u.Creator) === "true" ? (cExp > Date.now() ? `Creator Active (${u["Creator Plan"]})` : "Creator Active (Permanent)") : "Creator Inactive"}</div>
+          <div class="row mt-10">
+            <select id="creatorPlanSel">
+              <option value="weekly">Weekly (7 Days)</option>
+              <option value="monthly">Monthly (1 Month)</option>
+              <option value="yearly">Yearly (1 Year)</option>
+            </select>
+            <button id="applyCreatorBtn" class="ok sm">Activate Creator</button>
+          </div>
+          <button id="lock16Btn" class="bad mt-10">Withdraw Lock Now (16 Days)</button>
+          <div class="msg">${lExp > Date.now() ? `Locked until ${new Date(lExp).toLocaleString()}` : "Status: Unlocked"}</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="tag" style="margin-bottom:8px;">QUICK ACCESS TOGGLES (13 SWITCHES)</div>
+        <div class="grid2">
+          ${SWITCHES.map(([key, label, onVal, offVal]) => {
+            const cur = String(u[key] ?? "");
+            const checked = key === "Device ID" ? (cur !== "" && cur !== "false") : key === "Account Type" ? cur.toLowerCase() !== "admin" : cur === onVal;
+            const disabled = !canSwitchEdit(key);
+            return `<div class="subbox">
+              <span>${label} ${disabled ? '<span class="muted">(Locked)</span>' : ""}</span>
+              <input type="checkbox" style="width:auto;" ${checked ? "checked" : ""} ${disabled ? "disabled" : ""} data-sw-key="${key}" data-on="${onVal}" data-off="${offVal}" />
+            </div>`;
+          }).join("")}
+        </div>
+      </div>
+
+      <div class="grid2">
+        <div class="card">
+          <div class="tag" style="margin-bottom:8px;">WITHDRAWAL LOG (${userWd.length})</div>
+          ${userWd.map(w => `<div class="subbox"><div><b>${w.Amount || w.amount || 0} Tk</b><div class="muted">${w.Number || w.number || ""} • ${w.status || w.Status || "pending"}</div></div><span class="tag">${w.date || ""}</span></div>`).join("") || `<div class="muted">কোনো Withdrawal Log নেই</div>`}
+        </div>
+        <div class="card">
+          <div class="tag" style="margin-bottom:8px;">USER ACTIVITY / HISTORY LOG (${userHist.length})</div>
+          ${userHist.map(h => `<div class="subbox"><div><b>${h.Hold || "-"}</b><div class="muted">${h.TrxId || ""} • ${h.Amount || 0} • ${h.Status || ""}</div></div><span class="tag">${h.date || ""}</span></div>`).join("") || `<div class="muted">কোনো Activity Log নেই</div>`}
+        </div>
+      </div>
+    `;
+
+    document.getElementById("closeInspBtn").onclick = () => inspEl.classList.add("hidden");
+    document.getElementById("copyUidBtn").onclick = () => navigator.clipboard?.writeText(uid);
+
+    inspEl.querySelectorAll("[data-edit-field]").forEach(btn => {
+      btn.onclick = async () => {
+        const k = btn.dataset.editField;
+        const type = btn.dataset.editType;
+        const next = prompt(`${k} পরিবর্তন করুন:`, String(u[k] ?? ""));
+        if (next === null) return;
+        const val = type === "number" ? (Number(next) || 0) : next.trim();
+        await dbUpdate(`${USER_NODE}/${uid}`, { [k]: val });
+        ctx.users[uid][k] = val;
+        openInspector(uid);
+      };
+    });
+
+    inspEl.querySelectorAll("[data-sw-key]").forEach(cb => {
+      cb.onchange = async () => {
+        const key = cb.dataset.swKey;
+        const onVal = cb.dataset.on;
+        const offVal = cb.dataset.off;
+        let val = cb.checked ? onVal : offVal;
+        if (key === "Device ID") val = cb.checked ? `device_bound_${Date.now()}` : "";
+        await dbUpdate(`${USER_NODE}/${uid}`, { [key]: val });
+        if (key === "Creator") {
+          await dbUpdate(`${USER_NODE}/${uid}`, { "Creator Plan": cb.checked ? "permanent" : "none", "post limit": cb.checked ? "0" : "limit_over" });
+          await pushHistory(uid, "Creator", cb.checked ? "Active for Permanent" : "Deactive by Admin", "0", cb.checked ? "Approved" : "Cancel");
+        }
+        ctx.users[uid][key] = val;
+        openInspector(uid);
+      };
+    });
+
+    document.getElementById("applyBadgeBtn").onclick = async () => {
+      const color = document.getElementById("badgeColorSel").value;
+      const plan = document.getElementById("badgePlanSel").value;
+      const days = plan === "yearly" ? 365 : plan === "monthly" ? 30 : 7;
+      if (color === "false") {
+        await dbUpdate(`${USER_NODE}/${uid}`, { "Verified Badge": "false", "Badge Plan": "none", "Badge Expire At": "0" });
+        await pushHistory(uid, "Verified", "Cancel by Admin", u["Badge Last Amount"] || "0", "Cancel");
+        Object.assign(ctx.users[uid], { "Verified Badge": "false", "Badge Plan": "none", "Badge Expire At": "0" });
+        return openInspector(uid);
+      }
+      const pKey = `${color[0].toUpperCase()}${color[1]} ${plan[0].toUpperCase()}${plan.slice(1)} Price`;
+      const fee = Number(String(planBuy[pKey] || "0").replace(/[^0-9.]/g, "")) || 0;
+      const curBal = Number(String(u["Withraw Balance"] || "0").replace(/[^0-9.]/g, "")) || 0;
+      if (fee > 0 && curBal < fee) return alert("ব্যালেন্স কম আছে।");
+      const newBal = String(Math.max(0, curBal - fee));
+      const exp = String(Date.now() + days * 86400000);
+      const patch = { "Verified Badge": color, "Badge Plan": plan, "Badge Last Amount": String(fee), "Badge Expire At": exp, "Withraw Balance": newBal };
+      await dbUpdate(`${USER_NODE}/${uid}`, patch);
+      await pushHistory(uid, "Verified", `${color} badge active (${plan})`, String(fee), "Complete");
+      Object.assign(ctx.users[uid], patch);
+      openInspector(uid);
+    };
+
+    document.getElementById("applyCreatorBtn").onclick = async () => {
+      const plan = document.getElementById("creatorPlanSel").value;
+      const days = plan === "yearly" ? 365 : plan === "monthly" ? 30 : 7;
+      const fee = Number(String(planBuy[`Cr ${plan[0].toUpperCase()}${plan.slice(1)} Price`] || "0").replace(/[^0-9.]/g, "")) || 0;
+      const limitVal = plan === "yearly" ? (planBuy["Yearly Post Limit"] || "0") : plan === "monthly" ? (planBuy["Monthly Post Limit"] || "0") : (planBuy["Weekly Post Limit"] || "0");
+      const curBal = Number(String(u["Withraw Balance"] || "0").replace(/[^0-9.]/g, "")) || 0;
+      if (fee > 0 && curBal < fee) return alert("ব্যালেন্স কম আছে।");
+      const newBal = String(Math.max(0, curBal - fee));
+      const exp = String(Date.now() + days * 86400000);
+      const patch = { Creator: "true", "Creator Plan": plan, "Creator Last Amount": String(fee), "Creator Expire At": exp, "post limit": String(limitVal), "Withraw Balance": newBal };
+      await dbUpdate(`${USER_NODE}/${uid}`, patch);
+      await pushHistory(uid, "Creator", `Active for ${plan}`, String(fee), "Complete");
+      Object.assign(ctx.users[uid], patch);
+      openInspector(uid);
+    };
+
+    document.getElementById("lock16Btn").onclick = async () => {
+      const exp = String(Date.now() + 16 * 86400000);
+      await dbUpdate(`${USER_NODE}/${uid}`, { "Withdraw Lock": "false", "Withdraw Lock Until": exp });
+      Object.assign(ctx.users[uid], { "Withdraw Lock": "false", "Withdraw Lock Until": exp });
+      openInspector(uid);
+    };
+  }
+
+  renderList();
 }
