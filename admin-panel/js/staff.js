@@ -20,15 +20,25 @@ const SWITCH_KEYS = [
   "Buyer Lock","Chat Lock","Premium","fingerprint"
 ];
 
+const PLAN_PERMS = [
+  ["badge_plan", "Badge Subscription (7D/30D/365D)"],
+  ["creator_plan", "Creator Subscription (7D/30D/365D)"]
+];
+
 const ALL_MODS = Object.fromEntries(MODULES.map(m => [m, true]));
 const ALL_FIELDS = Object.fromEntries(FIELDS.map(f => [f, { view: true, edit: true }]));
 const ALL_SWITCHES = Object.fromEntries(SWITCH_KEYS.map(s => [s, true]));
+const ALL_PLANS = {
+  badge_plan: { view: true, edit: true },
+  creator_plan: { view: true, edit: true }
+};
 
 const ROLE_PRESETS = {
   admin: {
     modules: ALL_MODS,
     fields: ALL_FIELDS,
-    switches: ALL_SWITCHES
+    switches: ALL_SWITCHES,
+    plans: ALL_PLANS
   },
   sub_admin: {
     modules: {
@@ -45,6 +55,10 @@ const ROLE_PRESETS = {
     },
     switches: {
       "Account Active": true, "Suspension": true, "Creator": true, "Withdraw Lock": true
+    },
+    plans: {
+      badge_plan: { view: true, edit: true },
+      creator_plan: { view: true, edit: true }
     }
   },
   manager: {
@@ -65,6 +79,10 @@ const ROLE_PRESETS = {
     },
     switches: {
       "AddMoney Lock": true, "Withdraw Lock": true
+    },
+    plans: {
+      badge_plan: { view: true, edit: false },
+      creator_plan: { view: true, edit: false }
     }
   },
   moderator: {
@@ -82,6 +100,10 @@ const ROLE_PRESETS = {
     },
     switches: {
       "Suspension": true, "Chat Lock": true
+    },
+    plans: {
+      badge_plan: { view: false, edit: false },
+      creator_plan: { view: false, edit: false }
     }
   }
 };
@@ -97,7 +119,6 @@ export async function initStaff() {
   const staffTab = document.getElementById("tab-staff");
   if (!staffTab) return;
 
-  // পুরনো UID-ভিত্তিক সেকশন থাকলে ক্লিন করে প্রফেশনাল Create/Edit UI বসানো
   staffTab.innerHTML = `
     <div class="row between">
       <h3>Staff Accounts & Permissions</h3>
@@ -167,6 +188,12 @@ export async function initStaff() {
       </div>
     </div>
     <div class="card">
+      <div class="tag" style="margin-bottom:8px;">Badge & Creator Plan Permissions (V = View Days/Plan, E = Activate/Apply)</div>
+      <div class="perm-box">
+        ${PLAN_PERMS.map(([k, lbl]) => `<div class="perm-item"><span>${lbl}</span><span class="row"><label><input type="checkbox" data-pv="${k}" />V</label><label><input type="checkbox" data-pe="${k}" />E</label></span></div>`).join("")}
+      </div>
+    </div>
+    <div class="card">
       <div class="tag" style="margin-bottom:8px;">Fields (V = View, E = Edit)</div>
       <div class="perm-box">
         ${FIELDS.map(f => `<div class="perm-item"><span>${f}</span><span class="row"><label><input type="checkbox" data-fv="${f}" />V</label><label><input type="checkbox" data-fe="${f}" />E</label></span></div>`).join("")}
@@ -186,6 +213,13 @@ export async function initStaff() {
       const el = permsHost.querySelector(`[data-mod="${m}"]`);
       if (el) el.checked = !!preset.modules?.[m];
     });
+    PLAN_PERMS.forEach(([k]) => {
+      const pp = preset.plans?.[k] || { view: false, edit: false };
+      const v = permsHost.querySelector(`[data-pv="${k}"]`);
+      const e = permsHost.querySelector(`[data-pe="${k}"]`);
+      if (v) v.checked = !!pp.view;
+      if (e) e.checked = !!pp.view && !!pp.edit;
+    });
     FIELDS.forEach(f => {
       const fp = preset.fields?.[f] || { view: false, edit: false };
       const v = permsHost.querySelector(`[data-fv="${f}"]`);
@@ -203,6 +237,13 @@ export async function initStaff() {
     const modObj = {};
     MODULES.forEach(m => { modObj[m] = !!permsHost.querySelector(`[data-mod="${m}"]`)?.checked; });
 
+    const planObj = {};
+    PLAN_PERMS.forEach(([k]) => {
+      const view = !!permsHost.querySelector(`[data-pv="${k}"]`)?.checked;
+      const edit = view && !!permsHost.querySelector(`[data-pe="${k}"]`)?.checked;
+      planObj[k] = { view, edit };
+    });
+
     const fieldObj = {};
     FIELDS.forEach(f => {
       const view = !!permsHost.querySelector(`[data-fv="${f}"]`)?.checked;
@@ -213,7 +254,7 @@ export async function initStaff() {
     const swObj = {};
     SWITCH_KEYS.forEach(s => { swObj[s] = !!permsHost.querySelector(`[data-sw="${s}"]`)?.checked; });
 
-    return { modObj, fieldObj, swObj };
+    return { modObj, planObj, fieldObj, swObj };
   }
 
   function setCreateMode() {
@@ -231,10 +272,11 @@ export async function initStaff() {
   }
 
   async function enterEditMode(uid) {
-    const [roleVal, prof, mp, fp, sp] = await Promise.all([
+    const [roleVal, prof, mp, pp, fp, sp] = await Promise.all([
       safeGet(`admin_roles/${uid}`),
       safeGet(`admin_profiles/${uid}`),
       safeGet(`admin_permissions/${uid}`),
+      safeGet(`admin_plan_permissions/${uid}`),
       safeGet(`admin_field_permissions/${uid}`),
       safeGet(`admin_switch_permissions/${uid}`)
     ]);
@@ -243,7 +285,6 @@ export async function initStaff() {
     editingProfile = prof || {};
     modeTag.textContent = "Edit Mode";
 
-    // Edit-এ গেলে Create Account-এর Email/Password বক্স হাইড
     createCard.classList.add("hidden");
     editBanner.classList.remove("hidden");
     editingInfo.textContent = `${editingProfile.name || uid} (${editingProfile.email || "no-email"})`;
@@ -254,6 +295,12 @@ export async function initStaff() {
     MODULES.forEach(m => {
       const el = permsHost.querySelector(`[data-mod="${m}"]`);
       if (el) el.checked = mp ? !!mp[m] : !!ROLE_PRESETS[roleSelect.value]?.modules?.[m];
+    });
+    PLAN_PERMS.forEach(([k]) => {
+      const v = permsHost.querySelector(`[data-pv="${k}"]`);
+      const e = permsHost.querySelector(`[data-pe="${k}"]`);
+      if (v) v.checked = !!pp?.[k]?.view;
+      if (e) e.checked = !!pp?.[k]?.edit;
     });
     FIELDS.forEach(f => {
       const v = permsHost.querySelector(`[data-fv="${f}"]`);
@@ -305,6 +352,7 @@ export async function initStaff() {
           dbRemove(`admin_roles/${uid}`),
           dbRemove(`admin_profiles/${uid}`),
           dbRemove(`admin_permissions/${uid}`),
+          dbRemove(`admin_plan_permissions/${uid}`),
           dbRemove(`admin_field_permissions/${uid}`),
           dbRemove(`admin_switch_permissions/${uid}`)
         ]);
@@ -327,7 +375,7 @@ export async function initStaff() {
 
   submitBtn.onclick = async () => {
     const roleVal = roleSelect.value;
-    const { modObj, fieldObj, swObj } = readPerms();
+    const { modObj, planObj, fieldObj, swObj } = readPerms();
     submitBtn.disabled = true;
 
     try {
@@ -340,6 +388,7 @@ export async function initStaff() {
             updatedAt: Date.now()
           }),
           dbSet(`admin_permissions/${editingUid}`, modObj),
+          dbSet(`admin_plan_permissions/${editingUid}`, planObj),
           dbSet(`admin_field_permissions/${editingUid}`, fieldObj),
           dbSet(`admin_switch_permissions/${editingUid}`, swObj)
         ]);
@@ -371,6 +420,7 @@ export async function initStaff() {
             createdAt: Date.now()
           }),
           dbSet(`admin_permissions/${newUid}`, modObj),
+          dbSet(`admin_plan_permissions/${newUid}`, planObj),
           dbSet(`admin_field_permissions/${newUid}`, fieldObj),
           dbSet(`admin_switch_permissions/${newUid}`, swObj)
         ]);
