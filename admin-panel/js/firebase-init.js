@@ -11,6 +11,7 @@ import { initStaff } from "./staff.js";
 
 export const OWNER_UID = "SgLsqy8FuxMj9py6kaPRFCqzfRv1";
 export const USER_NODE = "ibasu customer app";
+const TAB_KEY = "admin_active_tab";
 
 const ROLE_MODULES = {
   owner: ["users_view","withdraw_manage","deposit_manage","complaints_manage","posts_moderate","app_config","apk_manage","buy_plan","users_ban"],
@@ -36,6 +37,7 @@ if (!cfg) {
   } catch (_) {}
 }
 
+export const firebaseConfig = cfg;
 const app = cfg ? initializeApp(cfg) : null;
 export const auth = app ? getAuth(app) : null;
 export const db = app ? getDatabase(app) : null;
@@ -93,6 +95,7 @@ export function canMod(key) {
 export const canView = (key) => ctx.role === "owner" || !!ctx.fieldPerms?.[key]?.view;
 export const canEdit = (key) => ctx.role === "owner" || (!!ctx.fieldPerms?.[key]?.view && !!ctx.fieldPerms?.[key]?.edit);
 
+const authLoader = document.getElementById("authLoader");
 const loginBtn = document.getElementById("loginBtn");
 const loginMsg = document.getElementById("loginMsg");
 const logoutBtn = document.getElementById("logoutBtn");
@@ -110,6 +113,24 @@ function resetCtx() {
   ctx.switchPerms = {};
   ctx.users = {};
 }
+
+function activateTab(tabName) {
+  const btn = document.querySelector(`.nav[data-tab="${tabName}"]:not(.hidden)`);
+  const fallback = [...document.querySelectorAll(".nav[data-tab]:not(.hidden)")][0];
+  const targetBtn = btn || fallback;
+  if (!targetBtn) return;
+
+  const finalTab = targetBtn.dataset.tab;
+  document.querySelectorAll(".nav").forEach((b) => b.classList.remove("active"));
+  targetBtn.classList.add("active");
+  document.querySelectorAll(".tab").forEach((t) => t.classList.add("hidden"));
+  document.getElementById(`tab-${finalTab}`)?.classList.remove("hidden");
+  localStorage.setItem(TAB_KEY, finalTab);
+}
+
+document.querySelectorAll(".nav[data-tab]").forEach((btn) => {
+  btn.onclick = () => activateTab(btn.dataset.tab);
+});
 
 if (loginBtn) {
   loginBtn.onclick = async () => {
@@ -133,6 +154,7 @@ if (loginBtn) {
 if (logoutBtn) {
   logoutBtn.onclick = async () => {
     await logAdminAction("logout", ctx.uid || "");
+    localStorage.removeItem(TAB_KEY);
     if (auth) await signOut(auth);
   };
 }
@@ -142,6 +164,7 @@ if (auth) {
     if (!user) {
       resetCtx();
       document.body.classList.remove("theme-owner");
+      authLoader?.classList.add("hidden");
       appView?.classList.add("hidden");
       loginView?.classList.remove("hidden");
       return;
@@ -151,6 +174,9 @@ if (auth) {
       const roleVal = user.uid === OWNER_UID ? "owner" : (await safeGet(`admin_roles/${user.uid}`));
       if (!roleVal || !ROLE_LABELS[roleVal]) {
         loginMsg.textContent = `এই UID (${user.uid}) কোনো Admin/Staff রোলে নেই।`;
+        authLoader?.classList.add("hidden");
+        appView?.classList.add("hidden");
+        loginView?.classList.remove("hidden");
         await signOut(auth);
         return;
       }
@@ -181,8 +207,13 @@ if (auth) {
         el.classList.toggle("hidden", roleVal !== "owner");
       });
 
+      authLoader?.classList.add("hidden");
       loginView?.classList.add("hidden");
       appView?.classList.remove("hidden");
+
+      // রিফ্রেশে যে ট্যাবে ছিলে সেখানেই রাখো
+      const savedTab = localStorage.getItem(TAB_KEY) || "users";
+      activateTab(savedTab);
 
       ctx.users = (canMod("users_view") ? await safeGet(USER_NODE) : {}) || {};
 
@@ -194,22 +225,16 @@ if (auth) {
       if (canMod("app_config")) await initPlans();
       if (roleVal === "owner") await initStaff();
 
-      const activeNav = document.querySelector(".nav.active:not(.hidden)");
-      const firstVisible = activeNav || [...document.querySelectorAll(".nav:not(.hidden)")][0];
-      if (firstVisible) firstVisible.click();
-
       await logAdminAction("login", user.uid, { role: roleVal });
     } catch (err) {
+      authLoader?.classList.add("hidden");
+      appView?.classList.add("hidden");
+      loginView?.classList.remove("hidden");
       loginMsg.textContent = err?.message || "রোল লোড করতে সমস্যা হয়েছে।";
     }
   });
+} else {
+  authLoader?.classList.add("hidden");
+  loginView?.classList.remove("hidden");
+  if (loginMsg) loginMsg.textContent = "Firebase config পাওয়া যায়নি।";
 }
-
-document.querySelectorAll(".nav[data-tab]").forEach((btn) => {
-  btn.onclick = () => {
-    document.querySelectorAll(".nav").forEach((b) => b.classList.remove("active"));
-    btn.classList.add("active");
-    document.querySelectorAll(".tab").forEach((t) => t.classList.add("hidden"));
-    document.getElementById(`tab-${btn.dataset.tab}`)?.classList.remove("hidden");
-  };
-});
