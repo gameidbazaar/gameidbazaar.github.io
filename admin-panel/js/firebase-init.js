@@ -58,6 +58,7 @@ export const ctx = {
   permsObj: {},
   fieldPerms: {},
   switchPerms: {},
+  planPerms: {},
   users: {}
 };
 
@@ -122,6 +123,7 @@ function resetCtx() {
   ctx.permsObj = {};
   ctx.fieldPerms = {};
   ctx.switchPerms = {};
+  ctx.planPerms = {};
   ctx.users = {};
   lastLoggedSessionUid = null;
 }
@@ -205,12 +207,13 @@ if (auth) {
         return;
       }
 
-      const [permsObj, fieldPerms, switchPerms] = roleVal === "owner"
-        ? [{}, {}, {}]
+      const [permsObj, fieldPerms, switchPerms, planPerms] = roleVal === "owner"
+        ? [{}, {}, {}, {}]
         : await Promise.all([
             safeGet(`admin_permissions/${user.uid}`),
             safeGet(`admin_field_permissions/${user.uid}`),
-            safeGet(`admin_switch_permissions/${user.uid}`)
+            safeGet(`admin_switch_permissions/${user.uid}`),
+            safeGet(`admin_plan_permissions/${user.uid}`)
           ]);
 
       ctx.uid = user.uid;
@@ -220,6 +223,7 @@ if (auth) {
       ctx.permsObj = permsObj || {};
       ctx.fieldPerms = fieldPerms || {};
       ctx.switchPerms = switchPerms || {};
+      ctx.planPerms = planPerms || {};
 
       document.body.classList.toggle("theme-owner", roleVal === "owner");
       if (roleBadge) roleBadge.textContent = ROLE_LABELS[roleVal];
