@@ -15,14 +15,15 @@
     </div>
   </section>
 
+  <!-- শুধু Owner ও অনুমোদিত Staff-এর জন্য Login (Customer account ব্লকড) -->
   <section id="loginView" class="login-wrap hidden">
     <div class="card login-card">
       <h2 class="gold-text">Admin Login</h2>
-      <p class="muted">Owner, Admin, Sub-Admin, Manager, Moderator</p>
-      <label>Email <input id="email" type="email" autocomplete="username" /></label>
-      <label class="mt-10 block">Password <input id="pass" type="password" autocomplete="current-password" /></label>
+      <p class="muted">শুধুমাত্র Owner ও অনুমোদিত Staff অ্যাকাউন্টের জন্য। সাধারণ কাস্টমার অ্যাকাউন্ট গ্রহণযোগ্য নয়।</p>
+      <label>Email <input id="email" type="email" autocomplete="username" required /></label>
+      <label class="mt-10 block">Password <input id="pass" type="password" autocomplete="current-password" required /></label>
       <button id="loginBtn" class="mt-14">লগইন</button>
-      <div id="loginMsg" class="msg"></div>
+      <div id="loginMsg" class="msg" role="alert"></div>
     </div>
   </section>
 
@@ -36,7 +37,7 @@
       <button class="nav" data-tab="addmoney" data-perm="deposit_manage">Add Money</button>
       <button class="nav" data-tab="complaints" data-perm="complaints_manage">Complaint</button>
       <button class="nav" data-tab="posts" data-perm="posts_moderate">Post</button>
-      <button class="nav" data-tab="plans" data-perm="app_config">Plans & APK</button>
+      <button class="nav" data-tab="plans" data-perm="app_config">Plans &amp; APK</button>
       <button class="nav" data-tab="staff" data-owner-only="true">Staff Roles</button>
 
       <button id="logoutBtn" class="sec mt-auto">লগআউট</button>
@@ -80,7 +81,7 @@
       </div>
 
       <div id="tab-plans" class="tab hidden card">
-        <h3>Plans, Notice & APK</h3>
+        <h3>Plans, Notice &amp; APK</h3>
         <div class="grid2">
           <label>Home_Notice <textarea id="cfgNotice" rows="2"></textarea></label>
           <label>APK Download URL <input id="cfgApkUrl" /></label>
@@ -90,45 +91,9 @@
         <button id="saveCfgBtn" class="ok sm mt-10">সেভ করুন</button>
       </div>
 
+      <!-- staff.js এখান থেকেই Create Mode / Edit Mode নিয়ন্ত্রণ করবে -->
       <div id="tab-staff" class="tab hidden card">
-        <h3>Staff Registration & Permissions</h3>
-
-        <!-- নতুন স্টাফ তৈরি (Email + Password) — Owner-এর সেশন ভাঙবে না -->
-        <div class="card">
-          <div class="tag" style="margin-bottom:8px;">নতুন স্টাফ তৈরি করুন (Email & Password)</div>
-          <div class="grid2">
-            <label>Staff Name <input id="newStaffName" placeholder="যেমন: Rahim" /></label>
-            <label>Role
-              <select id="newStaffRole">
-                <option value="admin">Admin</option>
-                <option value="sub_admin">Sub-Admin</option>
-                <option value="manager">Manager</option>
-                <option value="moderator">Moderator</option>
-              </select>
-            </label>
-            <label>Email <input id="newStaffEmail" type="email" placeholder="staff@example.com" /></label>
-            <label>Password <input id="newStaffPass" type="password" placeholder="কমপক্ষে ৬ অক্ষর" /></label>
-          </div>
-          <button id="createStaffBtn" class="ok sm mt-10">Create Staff Account</button>
-          <div id="createStaffMsg" class="msg"></div>
-        </div>
-
-        <!-- আগে থেকে থাকা স্টাফের রোল ও পারমিশন এডিট -->
-        <div class="card">
-          <div class="tag" style="margin-bottom:8px;">রোল ও পারমিশন সেট/এডিট করুন</div>
-          <div class="row">
-            <input id="staffUid" placeholder="Firebase Auth UID" class="w-280" />
-            <select id="staffRole" class="w-200">
-              <option value="admin">Admin</option>
-              <option value="sub_admin">Sub-Admin</option>
-              <option value="manager">Manager</option>
-              <option value="moderator">Moderator</option>
-            </select>
-            <button id="saveStaffBtn" class="ok sm">সেভ</button>
-          </div>
-          <div id="fieldPermsBox" class="perm-box mt-12"></div>
-          <div id="staffMsg" class="msg"></div>
-        </div>
+        <h3>Staff Accounts &amp; Permissions</h3>
       </div>
     </main>
   </section>
