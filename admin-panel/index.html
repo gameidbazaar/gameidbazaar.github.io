@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GameID Bazaar — Admin Control</title>
+  <link rel="stylesheet" href="./css/admin.css" />
+</head>
+<body>
+  <section id="loginView" class="login-wrap">
+    <div class="card login-card">
+      <h2 class="gold-text">Admin Login</h2>
+      <p class="muted">Owner, Admin, Sub-Admin, Manager, Moderator</p>
+      <label>Email <input id="email" type="email" autocomplete="username" /></label>
+      <label class="mt-10 block">Password <input id="pass" type="password" autocomplete="current-password" /></label>
+      <button id="loginBtn" class="mt-14">লগইন</button>
+      <div id="loginMsg" class="msg"></div>
+    </div>
+  </section>
+
+  <section id="appView" class="app hidden">
+    <aside class="sidebar">
+      <div class="brand">ADMIN CONTROL</div>
+      <div id="roleBadge" class="role-badge">Role</div>
+
+      <button class="nav active" data-tab="users" data-perm="users_view">Users</button>
+      <button class="nav" data-tab="withdraw" data-perm="withdraw_manage">Withdraw</button>
+      <button class="nav" data-tab="addmoney" data-perm="deposit_manage">Add Money</button>
+      <button class="nav" data-tab="complaints" data-perm="complaints_manage">Complaint</button>
+      <button class="nav" data-tab="posts" data-perm="posts_moderate">Post</button>
+      <button class="nav" data-tab="plans" data-perm="app_config">Plans & APK</button>
+      <button class="nav" data-tab="staff" data-owner-only="true">Staff Roles</button>
+
+      <button id="logoutBtn" class="sec mt-auto">লগআউট</button>
+    </aside>
+
+    <main class="main">
+      <div id="tab-users" class="tab">
+        <div class="card">
+          <div class="row between">
+            <h3>All Users</h3>
+            <button id="swapBtn" class="sec sm">Email → UID</button>
+          </div>
+          <div class="row mt-10">
+            <input id="searchEmail" placeholder="Find by Email Address..." />
+            <input id="searchUid" class="hidden" placeholder="Find by User UID..." />
+          </div>
+          <div id="userListBox" class="mt-12"></div>
+        </div>
+        <div id="inspector" class="hidden"></div>
+      </div>
+
+      <div id="tab-withdraw" class="tab hidden card">
+        <h3>Withdraw</h3>
+        <div id="withdrawBox"></div>
+      </div>
+
+      <div id="tab-addmoney" class="tab hidden card">
+        <h3>Add Money</h3>
+        <div id="addMoneyBox"></div>
+      </div>
+
+      <div id="tab-complaints" class="tab hidden card">
+        <h3>Complaint</h3>
+        <div id="complaintsBox"></div>
+      </div>
+
+      <div id="tab-posts" class="tab hidden card">
+        <h3>Post Control</h3>
+        <div id="postsBox"></div>
+        <div id="postEditor" class="card hidden mt-12"></div>
+      </div>
+
+      <div id="tab-plans" class="tab hidden card">
+        <h3>Plans, Notice & APK</h3>
+        <div class="grid2">
+          <label>Home_Notice <textarea id="cfgNotice" rows="2"></textarea></label>
+          <label>APK Download URL <input id="cfgApkUrl" /></label>
+          <label>APK Version <input id="cfgApkVer" /></label>
+          <label>APK Size <input id="cfgApkSize" /></label>
+        </div>
+        <button id="saveCfgBtn" class="ok sm mt-10">সেভ করুন</button>
+      </div>
+
+      <div id="tab-staff" class="tab hidden card">
+        <h3>Staff Role & Field Permissions</h3>
+        <div class="row">
+          <input id="staffUid" placeholder="Firebase Auth UID" class="w-280" />
+          <select id="staffRole" class="w-200">
+            <option value="admin">Admin</option>
+            <option value="sub_admin">Sub-Admin</option>
+            <option value="manager">Manager</option>
+            <option value="moderator">Moderator</option>
+          </select>
+          <button id="saveStaffBtn" class="ok sm">সেভ</button>
+        </div>
+        <div id="fieldPermsBox" class="perm-box mt-12"></div>
+        <div id="staffMsg" class="msg"></div>
+      </div>
+    </main>
+  </section>
+
+  <script type="module" src="./js/firebase-init.js"></script>
+</body>
+</html>
