@@ -1,4 +1,4 @@
-import { safeGet, dbUpdate, logAdminAction, USER_NODE } from "./firebase-init.js";
+import { ctx, safeGet, dbUpdate, logAdminAction, USER_NODE } from "./firebase-init.js";
 
 const OUT_NODE = "user_money_out";
 const HISTORY_NODE = "user_history";
@@ -33,11 +33,41 @@ function parseNum(val) {
 
 function statusStyle(status) {
   const s = String(status || "");
-  if (s === "Complete") return { bg: "#ecfdf5", border: "#a7f3d0", text: "#059669" };
-  if (s === "Cancel") return { bg: "#fef2f2", border: "#fecaca", text: "#dc2626" };
-  if (s === "Processing...") return { bg: "#fffbeb", border: "#fde68a", text: "#d97706" };
-  if (s === "Pending...") return { bg: "#fef2f2", border: "#fca5a5", text: "#e11d48" };
-  return { bg: "#f1f5f9", border: "#cbd5e1", text: "#475569" };
+  if (s === "Complete") return { bg: "#ecfdf5", border: "#a7f3d0", text: "#059669", label: "Completed" };
+  if (s === "Cancel") return { bg: "#fef2f2", border: "#fecaca", text: "#dc2626", label: "Cancelled" };
+  if (s === "Processing...") return { bg: "#fffbeb", border: "#fde68a", text: "#d97706", label: "Processing..." };
+  if (s === "Pending...") return { bg: "#fef2f2", border: "#fca5a5", text: "#e11d48", label: "Pending..." };
+  return { bg: "#f1f5f9", border: "#cbd5e1", text: "#475569", label: s || "Unknown" };
+}
+
+function getWithdrawPerm(key) {
+  if (ctx.role === "owner") return { view: true, edit: true };
+  // আগে admin_plan_permissions বা admin_withdraw_permissions থেকে চেক করবে
+  const p = ctx.planPerms?.[key] || ctx.withdrawPerms?.[key];
+  if (p && typeof p === "object") {
+    return { view: !!p.view, edit: !!p.view && !!p.edit };
+  }
+  // যদি নতুন পারমিশন এখনো সেভ না হয়ে থাকে, তবে ডিফল্টভাবে withdraw_manage অনুযায়ী দেখাবে
+  return { view: true, edit: true };
+}
+
+function canViewStatus(status) {
+  if (ctx.role === "owner") return true;
+  if (getWithdrawPerm("withdraw_all").view) return true;
+  const s = String(status || "");
+  if (s === "Pending...") return getWithdrawPerm("withdraw_pending").view;
+  if (s === "Processing...") return getWithdrawPerm("withdraw_processing").view;
+  if (s === "Complete") return getWithdrawPerm("withdraw_complete").view;
+  if (s === "Cancel") return getWithdrawPerm("withdraw_cancel").view;
+  return false;
+}
+
+function canEditPending() {
+  return ctx.role === "owner" || getWithdrawPerm("withdraw_pending").edit;
+}
+
+function canEditProcessing() {
+  return ctx.role === "owner" || getWithdrawPerm("withdraw_processing").edit;
 }
 
 function ensureWithdrawStyles() {
@@ -79,37 +109,38 @@ function ensureWithdrawStyles() {
     .wd-card {
       background: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 14px;
       box-shadow: 0 6px 18px rgba(15, 23, 42, 0.05); transition: .18s ease;
+      display: flex; flex-direction: column;
     }
-    .wd-card.clickable { cursor: pointer; }
-    .wd-card.clickable:hover { border-color: #0284c7; transform: translateY(-2px); box-shadow: 0 12px 26px rgba(15, 23, 42, 0.09); }
+    .wd-card:hover { border-color: #cbd5e1; box-shadow: 0 10px 24px rgba(15, 23, 42, 0.08); }
     .wd-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .wd-bar { width: 4px; height: 18px; border-radius: 999px; background: #f59e0b; flex-shrink: 0; }
     .wd-hold { font-size: 14px; font-weight: 800; color: #0f172a; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .wd-hold.cashout { color: #dc2626; }
     .wd-tag { background: #f0f9ff; color: #0284c7; border: 1px solid #bae6fd; padding: 3px 9px; border-radius: 999px; font-size: 10px; font-weight: 800; letter-spacing: .06em; }
     .wd-divider { height: 1px; background: #e2e8f0; margin: 10px 0; }
-    .wd-meta { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; }
+    .wd-meta { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
     .wd-meta-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    .wd-num { font-weight: 700; color: #1e293b; }
-    .wd-trx { color: #475569; }
-    .wd-trx.copyable { color: #0284c7; font-weight: 700; text-decoration: underline; cursor: pointer; }
+    .wd-num-wrap { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; flex-wrap: wrap; }
+    .wd-num { font-weight: 700; color: #1e293b; word-break: break-all; }
+    .wd-copy-btn {
+      width: auto; padding: 3px 8px; font-size: 11px; font-weight: 700;
+      border-radius: 8px; background: #f0f9ff; color: #0284c7; border: 1px solid #bae6fd;
+      display: inline-flex; align-items: center; gap: 4px; cursor: pointer;
+    }
+    .wd-copy-btn:hover { background: #e0f2fe; }
+    .wd-trx { color: #475569; word-break: break-all; }
     .wd-amt { font-weight: 800; color: #b45309; }
     .wd-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
     .wd-status-pill { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 800; border: 1px solid transparent; }
     .wd-date { font-size: 11px; color: #64748b; font-weight: 600; }
-    .wd-actions-mini { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
-    .wd-sheet-backdrop {
-      position: fixed; inset: 0; z-index: 10020; background: rgba(15, 23, 42, 0.55);
-      display: flex; align-items: flex-end; justify-content: center; padding: 12px;
+    .wd-inline-actions {
+      display: flex; gap: 8px; margin-top: 12px; padding-top: 10px;
+      border-top: 1px dashed #e2e8f0; flex-wrap: wrap;
     }
-    .wd-sheet {
-      width: 100%; max-width: 460px; background: #ffffff; color: #0f172a;
-      border: 1px solid #e2e8f0; border-radius: 22px 22px 16px 16px; padding: 14px 18px 20px;
-      box-shadow: 0 24px 60px rgba(15, 23, 42, 0.25); animation: wdSlideUp .2s ease;
+    .wd-act-btn {
+      flex: 1; min-width: 110px; padding: 9px 12px; border-radius: 10px;
+      font-size: 12.5px; font-weight: 800; border: none; cursor: pointer;
     }
-    @keyframes wdSlideUp { from { transform: translateY(40px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
-    .wd-handle { width: 44px; height: 4px; border-radius: 999px; background: #cbd5e1; margin: 0 auto 12px; }
-    .wd-sheet-btn { padding: 12px 14px; border-radius: 12px; font-size: 14px; font-weight: 800; }
     .wd-btn-proc { background: #f59e0b; color: #0f172a; }
     .wd-btn-done { background: #059669; color: #ffffff; }
     .wd-btn-cancel { background: #dc2626; color: #ffffff; }
@@ -117,134 +148,30 @@ function ensureWithdrawStyles() {
   document.head.appendChild(style);
 }
 
-function copyText(text, label = "Copied") {
-  if (!text) return;
-  navigator.clipboard?.writeText(String(text)).catch(() => {});
-  const host = document.getElementById("toastHost");
-  if (host) {
-    const el = document.createElement("div");
-    el.className = "u-toast u-toast-success show";
-    el.textContent = `${label}: ${text}`;
-    host.appendChild(el);
-    setTimeout(() => { el.classList.remove("show"); setTimeout(() => el.remove(), 220); }, 2200);
+function showToast(msg, type = "success") {
+  let host = document.getElementById("toastHost");
+  if (!host) {
+    host = document.createElement("div");
+    host.id = "toastHost";
+    host.className = "u-toast-host";
+    document.body.appendChild(host);
   }
+  const el = document.createElement("div");
+  el.className = `u-toast u-toast-${type} show`;
+  el.textContent = msg;
+  host.appendChild(el);
+  setTimeout(() => {
+    el.classList.remove("show");
+    setTimeout(() => el.remove(), 220);
+  }, 2200);
 }
 
-function openActionSheet({ item, key, onDone }) {
-  const statusVal = String(item.Status || "");
-  const uid = String(item.Uid || "");
-  const amount = String(item.Amount ?? "0");
-
-  const backdrop = document.createElement("div");
-  backdrop.className = "wd-sheet-backdrop";
-  backdrop.innerHTML = `
-    <div class="wd-sheet" role="dialog" aria-modal="true">
-      <div class="wd-handle"></div>
-      <div class="wd-card-top">
-        <div class="row" style="gap:9px;">
-          <div class="wd-bar"></div>
-          <div>
-            <div style="font-weight:800;font-size:15px;">Request Action</div>
-            <div class="muted">Choose status update for this payout • UID: ${esc(uid || "-")}</div>
-          </div>
-        </div>
-        <span class="wd-tag">ADMIN</span>
-      </div>
-      <div class="wd-divider"></div>
-      <div class="muted" style="margin-bottom:12px;">
-        <b>${esc(item.Hold || "Payout")}</b> • Payment: <b>${esc(item.Number || "-")}</b> • Amount: <b>${esc(amount)} TK</b>
-      </div>
-      <div style="display:flex;flex-direction:column;gap:10px;" id="wdSheetBtns"></div>
-      <button type="button" class="sec wd-sheet-btn mt-10" id="wdSheetClose">বাতিল</button>
-    </div>
-  `;
-
-  document.body.appendChild(backdrop);
-  const close = () => backdrop.remove();
-  backdrop.addEventListener("click", (e) => { if (e.target === backdrop) close(); });
-  backdrop.querySelector("#wdSheetClose").onclick = close;
-
-  const btnsWrap = backdrop.querySelector("#wdSheetBtns");
-  const nowDate = formatNowDate();
-
-  if (statusVal === "Pending...") {
-    const b1 = document.createElement("button");
-    b1.type = "button";
-    b1.className = "wd-sheet-btn wd-btn-proc";
-    b1.textContent = "Processing";
-    b1.onclick = async () => {
-      b1.disabled = true;
-      const patch = { Status: "Processing...", date: nowDate };
-      await Promise.all([
-        dbUpdate(`${OUT_NODE}/${key}`, patch),
-        dbUpdate(`${HISTORY_NODE}/${key}`, patch)
-      ]);
-      await logAdminAction("withdraw_processing", key, { uid, amount });
-      close();
-      await onDone();
-    };
-    btnsWrap.appendChild(b1);
-  } else if (statusVal === "Processing...") {
-    const b1 = document.createElement("button");
-    b1.type = "button";
-    b1.className = "wd-sheet-btn wd-btn-done";
-    b1.textContent = "Complete";
-    b1.onclick = async () => {
-      b1.disabled = true;
-      const patch = { Status: "Complete", date: nowDate };
-      const updates = [
-        dbUpdate(`${OUT_NODE}/${key}`, patch),
-        dbUpdate(`${HISTORY_NODE}/${key}`, patch)
-      ];
-
-      if (uid) {
-        const userSnap = (await safeGet(`${USER_NODE}/${uid}`)) || {};
-        const prevWithdrawTk = parseNum(userSnap["Withdraw Tk"]);
-        const prevTotalWithdraw = parseNum(userSnap["Total Withraw"]);
-        const addAmt = parseNum(amount);
-        updates.push(dbUpdate(`${USER_NODE}/${uid}`, {
-          "Withdraw Tk": String(Math.round(prevWithdrawTk + addAmt)),
-          "Total Withraw": String(Math.round(prevTotalWithdraw + 1))
-        }));
-      }
-
-      await Promise.all(updates);
-      await logAdminAction("withdraw_complete", key, { uid, amount });
-      close();
-      await onDone();
-    };
-
-    const b2 = document.createElement("button");
-    b2.type = "button";
-    b2.className = "wd-sheet-btn wd-btn-cancel";
-    b2.textContent = "Cancel & Refund";
-    b2.onclick = async () => {
-      const reason = prompt("Cancel করার কারণ লিখুন (ঐচ্ছিক):", "Cancelled by Admin");
-      if (reason === null) return;
-      b2.disabled = true;
-      const patch = { Status: "Cancel", date: nowDate, cancelReason: reason.trim() || "Cancelled by Admin" };
-      const updates = [
-        dbUpdate(`${OUT_NODE}/${key}`, patch),
-        dbUpdate(`${HISTORY_NODE}/${key}`, patch)
-      ];
-
-      if (uid) {
-        const userSnap = (await safeGet(`${USER_NODE}/${uid}`)) || {};
-        const curBal = parseNum(userSnap["Withraw Balance"]);
-        const refundAmt = parseNum(amount);
-        updates.push(dbUpdate(`${USER_NODE}/${uid}`, {
-          "Withraw Balance": String(Math.round(curBal + refundAmt))
-        }));
-      }
-
-      await Promise.all(updates);
-      await logAdminAction("withdraw_cancel", key, { uid, amount, reason });
-      close();
-      await onDone();
-    };
-
-    btnsWrap.append(b1, b2);
-  }
+function copyText(text, label = "Copied") {
+  if (!text) return showToast("কপি করার মতো কিছু পাওয়া যায়নি", "warn");
+  navigator.clipboard?.writeText(String(text)).then(
+    () => showToast(`${label}: ${text}`, "success"),
+    () => showToast("কপি করা যায়নি", "error")
+  );
 }
 
 export async function initWithdraw() {
@@ -252,17 +179,23 @@ export async function initWithdraw() {
   const box = document.getElementById("withdrawBox");
   if (!box) return;
 
-  let activeFilter = "All";
+  const allowedFilters = STATUS_FILTERS.filter((f) => {
+    if (f === "All") return ctx.role === "owner" || getWithdrawPerm("withdraw_all").view || STATUS_FILTERS.slice(1).some((s) => canViewStatus(s));
+    return canViewStatus(f);
+  });
+
+  let activeFilter = allowedFilters[0] || "All";
   let queryText = "";
 
   async function render() {
     const raw = (await safeGet(OUT_NODE)) || {};
-    const rows = Object.entries(raw)
+    const allRows = Object.entries(raw)
       .map(([k, v]) => ({ key: k, ...(v && typeof v === "object" ? v : {}) }))
-      .reverse();
+      .reverse()
+      .filter((item) => canViewStatus(item.Status || "Pending..."));
 
-    const filtered = rows.filter((item) => {
-      const st = String(item.Status || "");
+    const filtered = allRows.filter((item) => {
+      const st = String(item.Status || "Pending...");
       if (activeFilter !== "All" && st !== activeFilter) return false;
       if (!queryText) return true;
       const hay = `${item.Key || item.key} ${item.Uid || ""} ${item.Number || ""} ${item.TrxId || ""} ${item.Hold || ""} ${st}`.toLowerCase();
@@ -279,13 +212,13 @@ export async function initWithdraw() {
               <div class="wd-sub">Process &amp; manage user withdrawal requests</div>
             </div>
           </div>
-          <span class="wd-pill">PAYOUTS • ${rows.length}</span>
+          <span class="wd-pill">PAYOUTS • ${allRows.length}</span>
         </div>
 
         <div class="wd-toolbar">
           <div class="wd-filters">
-            ${STATUS_FILTERS.map((f) => {
-              const count = f === "All" ? rows.length : rows.filter((r) => String(r.Status || "") === f).length;
+            ${allowedFilters.map((f) => {
+              const count = f === "All" ? allRows.length : allRows.filter((r) => String(r.Status || "Pending...") === f).length;
               return `<button type="button" class="wd-filter-btn ${activeFilter === f ? "active" : ""}" data-wd-filter="${esc(f)}">${esc(f)} (${count})</button>`;
             }).join("")}
           </div>
@@ -305,14 +238,29 @@ export async function initWithdraw() {
             const st = String(item.Status || "Pending...");
             const hold = String(item.Hold || "Payout");
             const isCashOut = hold === "Cash Out";
-            const isProc = st === "Processing...";
-            const canAct = st === "Pending..." || st === "Processing...";
             const pill = statusStyle(st);
             const itemKey = String(item.Key || item.key);
             const uid = String(item.Uid || "");
+            const payNum = String(item.Number || "");
+
+            let actionHtml = "";
+            if (st === "Pending..." && canEditPending()) {
+              actionHtml = `
+                <div class="wd-inline-actions">
+                  <button type="button" class="wd-act-btn wd-btn-proc" data-wd-proc="${esc(itemKey)}">Processing</button>
+                </div>
+              `;
+            } else if (st === "Processing..." && canEditProcessing()) {
+              actionHtml = `
+                <div class="wd-inline-actions">
+                  <button type="button" class="wd-act-btn wd-btn-done" data-wd-done="${esc(itemKey)}">Complete</button>
+                  <button type="button" class="wd-act-btn wd-btn-cancel" data-wd-cancel="${esc(itemKey)}">Cancel &amp; Refund</button>
+                </div>
+              `;
+            }
 
             return `
-              <div class="wd-card ${canAct ? "clickable" : ""}" data-wd-key="${esc(itemKey)}" data-wd-uid="${esc(uid)}">
+              <div class="wd-card" data-wd-key="${esc(itemKey)}">
                 <div class="wd-card-top">
                   <div class="row" style="gap:8px;min-width:0;flex:1;">
                     <div class="wd-bar"></div>
@@ -323,20 +271,22 @@ export async function initWithdraw() {
                 <div class="wd-divider"></div>
                 <div class="wd-meta">
                   <div class="wd-meta-row">
-                    <span class="wd-num">Payment : ${esc(item.Number || "-")}</span>
+                    <div class="wd-num-wrap">
+                      <span class="wd-num">Payment : ${esc(payNum || "-")}</span>
+                      ${payNum ? `<button type="button" class="wd-copy-btn" data-copy-num="${esc(payNum)}" title="Copy payment number">📋 Copy</button>` : ""}
+                    </div>
                     <button type="button" class="sec sm" data-copy-uid="${esc(uid)}" style="padding:3px 8px;font-size:11px;">UID</button>
                   </div>
-                  <div class="wd-trx ${isProc ? "copyable" : ""}" data-copy-trx="${esc(item.TrxId || "")}" title="${isProc ? "Tap to copy" : ""}">
-                    Receiver : ${esc(item.TrxId || "-")}
-                  </div>
+                  <div class="wd-trx">Receiver : ${esc(item.TrxId || "-")}</div>
                   <div class="wd-amt">Balance : ${esc(item.Amount ?? 0)}.TK</div>
                 </div>
                 <div class="wd-foot">
                   <span class="wd-status-pill" style="background:${pill.bg};border-color:${pill.border};color:${pill.text};">
-                    Status : ${esc(st)}
+                    Status : ${esc(pill.label)}
                   </span>
                   <span class="wd-date">${esc(item.date || "-")}</span>
                 </div>
+                ${actionHtml}
               </div>
             `;
           }).join("") : `<div class="msg">কোনো Withdraw রিকোয়েস্ট পাওয়া যায়নি।</div>`}
@@ -359,32 +309,98 @@ export async function initWithdraw() {
       };
     }
 
+    box.querySelectorAll("[data-copy-num]").forEach((btn) => {
+      btn.onclick = () => copyText(btn.dataset.copyNum, "Number Copied");
+    });
+
     box.querySelectorAll("[data-copy-uid]").forEach((btn) => {
-      btn.onclick = (e) => {
-        e.stopPropagation();
-        copyText(btn.dataset.copyUid || "UID not found", "UID Copied");
+      btn.onclick = () => copyText(btn.dataset.copyUid, "UID Copied");
+    });
+
+    // Pending -> Processing
+    box.querySelectorAll("[data-wd-proc]").forEach((btn) => {
+      btn.onclick = async () => {
+        const key = btn.dataset.wdProc;
+        const item = allRows.find((r) => String(r.Key || r.key) === key);
+        if (!item) return;
+        btn.disabled = true;
+        const nowDate = formatNowDate();
+        const patch = { Status: "Processing...", date: nowDate };
+        await Promise.all([
+          dbUpdate(`${OUT_NODE}/${key}`, patch),
+          dbUpdate(`${HISTORY_NODE}/${key}`, patch)
+        ]);
+        await logAdminAction("withdraw_processing", key, { uid: item.Uid || "", amount: item.Amount || 0 });
+        showToast("স্ট্যাটাস Processing-এ পাঠানো হয়েছে", "success");
+        await render();
       };
     });
 
-    box.querySelectorAll("[data-copy-trx]").forEach((el) => {
-      const card = el.closest(".wd-card");
-      const key = card?.dataset.wdKey;
-      const item = rows.find((r) => String(r.Key || r.key) === key);
-      if (item && String(item.Status || "") === "Processing...") {
-        el.onclick = (e) => {
-          e.stopPropagation();
-          const val = String(item.TrxId || "").trim();
-          copyText(val || "Number not found", "Number Copied");
-        };
-      }
+    // Processing -> Complete
+    box.querySelectorAll("[data-wd-done]").forEach((btn) => {
+      btn.onclick = async () => {
+        const key = btn.dataset.wdDone;
+        const item = allRows.find((r) => String(r.Key || r.key) === key);
+        if (!item) return;
+        btn.disabled = true;
+        const uid = String(item.Uid || "");
+        const amount = String(item.Amount ?? "0");
+        const nowDate = formatNowDate();
+        const patch = { Status: "Complete", date: nowDate };
+        const updates = [
+          dbUpdate(`${OUT_NODE}/${key}`, patch),
+          dbUpdate(`${HISTORY_NODE}/${key}`, patch)
+        ];
+
+        if (uid) {
+          const userSnap = (await safeGet(`${USER_NODE}/${uid}`)) || {};
+          const prevWithdrawTk = parseNum(userSnap["Withdraw Tk"]);
+          const prevTotalWithdraw = parseNum(userSnap["Total Withraw"]);
+          const addAmt = parseNum(amount);
+          updates.push(dbUpdate(`${USER_NODE}/${uid}`, {
+            "Withdraw Tk": String(Math.round(prevWithdrawTk + addAmt)),
+            "Total Withraw": String(Math.round(prevTotalWithdraw + 1))
+          }));
+        }
+
+        await Promise.all(updates);
+        await logAdminAction("withdraw_complete", key, { uid, amount });
+        showToast("Withdraw Complete করা হয়েছে", "success");
+        await render();
+      };
     });
 
-    box.querySelectorAll(".wd-card.clickable").forEach((card) => {
-      card.onclick = () => {
-        const key = card.dataset.wdKey;
-        const item = rows.find((r) => String(r.Key || r.key) === key);
+    // Processing -> Cancel & Refund
+    box.querySelectorAll("[data-wd-cancel]").forEach((btn) => {
+      btn.onclick = async () => {
+        const key = btn.dataset.wdCancel;
+        const item = allRows.find((r) => String(r.Key || r.key) === key);
         if (!item) return;
-        openActionSheet({ item, key, onDone: render });
+        const reason = prompt("Cancel করার কারণ লিখুন (ঐচ্ছিক):", "Cancelled by Admin");
+        if (reason === null) return;
+        btn.disabled = true;
+        const uid = String(item.Uid || "");
+        const amount = String(item.Amount ?? "0");
+        const nowDate = formatNowDate();
+        const patch = { Status: "Cancel", date: nowDate, cancelReason: reason.trim() || "Cancelled by Admin" };
+        const updates = [
+          dbUpdate(`${OUT_NODE}/${key}`, patch),
+          dbUpdate(`${HISTORY_NODE}/${key}`, patch)
+        ];
+
+        if (uid) {
+          const userSnap = (await safeGet(`${USER_NODE}/${uid}`)) || {};
+          const curBal = parseNum(userSnap["Withraw Balance"]);
+          const refundAmt = parseNum(amount);
+          updates.push(dbUpdate(`${USER_NODE}/${uid}`, {
+            "Withraw Balance": String(Math.round(curBal + refundAmt))
+          }));
+        }
+
+        await Promise.all(updates);
+        await logAdminAction("withdraw_cancel", key, { uid, amount, reason });
+        showToast("Withdraw Cancel ও ব্যালেন্স রিফান্ড করা হয়েছে", "warn");
+        await render();
       };
     });
   }
