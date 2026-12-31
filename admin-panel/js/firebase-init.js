@@ -1,6 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getDatabase, ref, get, set, update, remove, push } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+import { getDatabase, ref, get, set, update, remove, push, onValue } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+import { initOverview } from "./overview.js";
 import { initUsers } from "./users.js";
 import { initWithdraw } from "./withdraw.js";
 import { initAddMoney } from "./add-money.js";
@@ -127,8 +128,17 @@ document.getElementById("closeSidebarBtn")?.addEventListener("click", () => setD
 navBackdrop?.addEventListener("click", () => setDrawer(false));
 
 let lastLoggedSessionUid = null;
+let roleUnsubscribe = null;
+
+function stopRoleWatcher() {
+  if (roleUnsubscribe) {
+    roleUnsubscribe();
+    roleUnsubscribe = null;
+  }
+}
 
 function resetCtx() {
+  stopRoleWatcher();
   ctx.uid = null;
   ctx.email = null;
   ctx.role = null;
@@ -163,7 +173,7 @@ function activateTab(tabName) {
   localStorage.setItem(TAB_KEY, finalTab);
 
   const tabLabel = document.getElementById("activeTabLabel");
-  if (tabLabel) tabLabel.textContent = targetBtn.textContent.trim();
+  if (tabLabel) tabLabel.textContent = targetBtn.textContent.replace(/^[^\w]+/, "").trim() || targetBtn.textContent.trim();
   setDrawer(false);
 }
 
@@ -194,7 +204,7 @@ if (logoutBtn) {
   logoutBtn.onclick = async () => {
     await logAdminAction("logout", ctx.uid || "");
     localStorage.removeItem(TAB_KEY);
-    setDrawer(false);
+    resetCtx();
     if (auth) await signOut(auth);
   };
 }
@@ -238,8 +248,23 @@ if (auth) {
 
       if (!roleVal) {
         await signOut(auth);
-        showLogin(`এই UID (${user.uid}) কোনো Admin/Staff রোলে নেই।`);
+        showLogin(`এই অ্যাকাউন্টটি রিমুভ করা হয়েছে অথবা কোনো Admin/Staff রোলে নেই।`);
         return;
+      }
+
+      // স্টাফের জন্য রিয়েল-টাইম Auto-Logout ওয়াচার (রিমুভ করলেই সাথে সাথে কিক আউট হবে)
+      stopRoleWatcher();
+      if (user.uid !== OWNER_UID && db) {
+        const roleRef = ref(db, `admin_roles/${user.uid}`);
+        roleUnsubscribe = onValue(roleRef, async (snap) => {
+          const liveRole = snap.exists() ? normalizeRole(snap.val()) : null;
+          if (!liveRole) {
+            localStorage.removeItem(TAB_KEY);
+            resetCtx();
+            await signOut(auth);
+            showLogin("আপনার স্টাফ অ্যাকাউন্টটি Owner কর্তৃক রিমুভ করা হয়েছে।");
+          }
+        });
       }
 
       const [permsObj, fieldPerms, switchPerms, planPerms, prof] = roleVal === "owner"
@@ -276,7 +301,7 @@ if (auth) {
       loginView?.classList.add("hidden");
       appView?.classList.remove("hidden");
 
-      const savedTab = localStorage.getItem(TAB_KEY) || "users";
+      const savedTab = localStorage.getItem(TAB_KEY) || "overview";
       activateTab(savedTab);
 
       if (canMod("users_view")) {
@@ -286,6 +311,7 @@ if (auth) {
       }
 
       const loaders = [
+        ["overview", () => initOverview()],
         ["users", () => canMod("users_view") && initUsers()],
         ["withdraw", () => canMod("withdraw_manage") && initWithdraw()],
         ["addmoney", () => canMod("deposit_manage") && initAddMoney()],
