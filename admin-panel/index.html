@@ -28,9 +28,20 @@
   </section>
 
   <section id="appView" class="app hidden">
-    <aside class="sidebar">
-      <div class="brand">ADMIN CONTROL</div>
-      <div id="roleBadge" class="role-badge">Role</div>
+    <div id="navBackdrop" class="nav-backdrop hidden"></div>
+
+    <aside id="sidebarDrawer" class="sidebar">
+      <div class="row between">
+        <div class="brand">ADMIN CONTROL</div>
+        <button id="closeSidebarBtn" class="sec sm" type="button">✕</button>
+      </div>
+
+      <div class="vip-profile-card">
+        <div id="vipControlBy" class="vip-control-by">Control by Admin</div>
+        <div id="vipName" class="vip-name">Admin Account</div>
+        <div id="vipEmail" class="vip-email">-</div>
+        <div id="roleBadge" class="role-badge">Role</div>
+      </div>
 
       <button class="nav active" data-tab="users" data-perm="users_view">Users</button>
       <button class="nav" data-tab="withdraw" data-perm="withdraw_manage">Withdraw</button>
@@ -44,6 +55,17 @@
     </aside>
 
     <main class="main">
+      <header class="topbar">
+        <div class="row" style="gap:10px;min-width:0;">
+          <button id="menuToggleBtn" class="menu-toggle-btn" type="button" aria-label="Menu">☰</button>
+          <div class="topbar-meta">
+            <span id="topbarControlLabel" class="topbar-title">Control by Admin</span>
+            <span id="topbarIdentity" class="topbar-sub">Loading...</span>
+          </div>
+        </div>
+        <span id="activeTabLabel" class="tag">Users</span>
+      </header>
+
       <div id="tab-users" class="tab">
         <div class="card">
           <div class="row between">
