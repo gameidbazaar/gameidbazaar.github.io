@@ -23,7 +23,12 @@ const SWITCH_KEYS = [
 const PLAN_PERMS = [
   ["badge_plan", "Badge Subscription (7D/30D/365D)"],
   ["creator_plan", "Creator Subscription (7D/30D/365D)"],
-  ["withdraw_lock", "Withdraw Lock Timer (16 Days)"]
+  ["withdraw_lock", "Withdraw Lock Timer (16 Days)"],
+  ["withdraw_all", "Withdraw: All History (V = View)"],
+  ["withdraw_pending", "Withdraw: Pending (V = View, E = Send Processing)"],
+  ["withdraw_processing", "Withdraw: Processing (V = View, E = Complete/Cancel)"],
+  ["withdraw_complete", "Withdraw: Complete (V = View)"],
+  ["withdraw_cancel", "Withdraw: Cancel (V = View)"]
 ];
 
 const ALL_MODS = Object.fromEntries(MODULES.map(m => [m, true]));
@@ -32,7 +37,12 @@ const ALL_SWITCHES = Object.fromEntries(SWITCH_KEYS.map(s => [s, true]));
 const ALL_PLANS = {
   badge_plan: { view: true, edit: true },
   creator_plan: { view: true, edit: true },
-  withdraw_lock: { view: true, edit: true }
+  withdraw_lock: { view: true, edit: true },
+  withdraw_all: { view: true, edit: false },
+  withdraw_pending: { view: true, edit: true },
+  withdraw_processing: { view: true, edit: true },
+  withdraw_complete: { view: true, edit: false },
+  withdraw_cancel: { view: true, edit: false }
 };
 
 const ROLE_PRESETS = {
@@ -61,7 +71,12 @@ const ROLE_PRESETS = {
     plans: {
       badge_plan: { view: true, edit: true },
       creator_plan: { view: true, edit: true },
-      withdraw_lock: { view: true, edit: true }
+      withdraw_lock: { view: true, edit: true },
+      withdraw_all: { view: true, edit: false },
+      withdraw_pending: { view: true, edit: true },
+      withdraw_processing: { view: true, edit: true },
+      withdraw_complete: { view: true, edit: false },
+      withdraw_cancel: { view: true, edit: false }
     }
   },
   manager: {
@@ -86,7 +101,12 @@ const ROLE_PRESETS = {
     plans: {
       badge_plan: { view: true, edit: false },
       creator_plan: { view: true, edit: false },
-      withdraw_lock: { view: true, edit: false }
+      withdraw_lock: { view: true, edit: false },
+      withdraw_all: { view: true, edit: false },
+      withdraw_pending: { view: true, edit: false },
+      withdraw_processing: { view: true, edit: false },
+      withdraw_complete: { view: true, edit: false },
+      withdraw_cancel: { view: true, edit: false }
     }
   },
   moderator: {
@@ -108,7 +128,12 @@ const ROLE_PRESETS = {
     plans: {
       badge_plan: { view: false, edit: false },
       creator_plan: { view: false, edit: false },
-      withdraw_lock: { view: false, edit: false }
+      withdraw_lock: { view: false, edit: false },
+      withdraw_all: { view: false, edit: false },
+      withdraw_pending: { view: false, edit: false },
+      withdraw_processing: { view: false, edit: false },
+      withdraw_complete: { view: false, edit: false },
+      withdraw_cancel: { view: false, edit: false }
     }
   }
 };
@@ -193,7 +218,7 @@ export async function initStaff() {
       </div>
     </div>
     <div class="card">
-      <div class="tag" style="margin-bottom:8px;">Plan & Lock Permissions (V = View, E = Activate/Apply)</div>
+      <div class="tag" style="margin-bottom:8px;">Plan, Lock & Withdraw Permissions (V = View, E = Activate/Apply)</div>
       <div class="perm-box">
         ${PLAN_PERMS.map(([k, lbl]) => `<div class="perm-item"><span>${lbl}</span><span class="row"><label><input type="checkbox" data-pv="${k}" />V</label><label><input type="checkbox" data-pe="${k}" />E</label></span></div>`).join("")}
       </div>
