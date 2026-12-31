@@ -233,7 +233,7 @@ function openConfirmDialog({ type, item, trxText }) {
         <h4 class="wd-modal-title">${isDone ? "ডিপোজিট সম্পন্ন করবেন?" : "ডিপোজিট বাতিল করবেন?"}</h4>
         <p class="wd-modal-desc">
           ${isDone
-            ? "আপনি কি নিশ্চিত যে এই ডিপোজিটটি সম্পন্ন করে ব্যালেন্স যোগ করতে চান?"
+            ? "কনফার্ম করলে ইউজারের Withraw Balance, Add Money Tk ও Total Add Money আপডেট হবে।"
             : "আপনি কি নিশ্চিত যে এই ডিপোজিটটি বাতিল করতে চান?"}
         </p>
         <div class="wd-modal-info">
@@ -394,12 +394,18 @@ export async function initAddMoney() {
       };
     });
 
-    // Processing -> Complete (Balance যোগ হবে)
+    // Processing -> Complete (AddTkActivity লজিক: Withraw Balance + Add Money Tk + Total Add Money)
     listEl.querySelectorAll("[data-am-done]").forEach((btn) => {
       btn.onclick = async () => {
         const key = btn.dataset.amDone;
         const item = allRows.find((r) => String(r.Key || r.key) === key);
         if (!item) return;
+
+        if (String(item.Status || "") === "Complete") {
+          showToast("Already this order Complete.", "warn");
+          return;
+        }
+
         const trxText = String(item.TrxId || item.TRXID || "");
         const ok = await openConfirmDialog({ type: "done", item, trxText });
         if (!ok) return;
@@ -407,8 +413,10 @@ export async function initAddMoney() {
         btn.disabled = true;
         const uid = String(item.Uid || "");
         const amount = String(item.Amount ?? "0");
+        const addAmt = parseNum(amount);
         const nowDate = formatNowDate();
         const patch = { Status: "Complete", date: nowDate };
+
         const updates = [
           dbUpdate(`${ADD_NODE}/${key}`, patch),
           dbUpdate(`${HISTORY_NODE}/${key}`, patch)
@@ -416,12 +424,12 @@ export async function initAddMoney() {
 
         if (uid) {
           const userSnap = (await safeGet(`${USER_NODE}/${uid}`)) || {};
-          const curBal = parseNum(userSnap["Balance"]);
+          const prevWithdrawBal = parseNum(userSnap["Withraw Balance"]);
           const prevAddTk = parseNum(userSnap["Add Money Tk"]);
           const prevTotalAdd = parseNum(userSnap["Total Add Money"]);
-          const addAmt = parseNum(amount);
+
           updates.push(dbUpdate(`${USER_NODE}/${uid}`, {
-            "Balance": String(Math.round(curBal + addAmt)),
+            "Withraw Balance": String(Math.round(prevWithdrawBal + addAmt)),
             "Add Money Tk": String(Math.round(prevAddTk + addAmt)),
             "Total Add Money": String(Math.round(prevTotalAdd + 1))
           }));
@@ -429,7 +437,7 @@ export async function initAddMoney() {
 
         await Promise.all(updates);
         await logAdminAction("addmoney_complete", key, { uid, amount });
-        showToast("ডিপোজিট সফল হয়েছে", "success");
+        showToast("ডিপোজিট সম্পন্ন ও Withraw Balance যোগ হয়েছে", "success");
         await render();
       };
     });
