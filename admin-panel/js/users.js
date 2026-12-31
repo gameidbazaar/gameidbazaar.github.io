@@ -511,37 +511,36 @@ async function pushAdminHistory(uid, { actionType, summary, changes = [], meta =
   });
 }
 
-function renderAdminHistoryList(items) {
-  if (!items.length) {
+function renderSingleAdminHistory(items) {
+  const latest = items[0];
+  if (!latest) {
     return `<div class="up-hist-item">কোনো অ্যাডমিন আপডেট হিস্টোরি নেই</div>`;
   }
-  return items.slice(0, 15).map((h) => {
-    const toneClass = h.actionType === "approve" ? "approve" : h.actionType === "pending" ? "pending" : "";
-    const badgeText = h.actionType === "approve" ? "Approved" : h.actionType === "pending" ? "Pending" : "Updated";
-    const changes = Array.isArray(h.changes) ? h.changes : [];
-    return `
-      <div class="up-hist-item ${toneClass}">
-        <div class="up-hist-top">
-          <div>
-            <span class="up-hist-actor">${esc(h.byName || "Admin")}</span>
-            ${h.byEmail ? `<span class="up-hist-email"> • ${esc(h.byEmail)}</span>` : ""}
-          </div>
-          <span class="up-hist-badge ${toneClass}">${esc(badgeText)}</span>
+  const toneClass = latest.actionType === "approve" ? "approve" : latest.actionType === "pending" ? "pending" : "";
+  const badgeText = latest.actionType === "approve" ? "Approved" : latest.actionType === "pending" ? "Pending" : "Updated";
+  const changes = Array.isArray(latest.changes) ? latest.changes : [];
+  return `
+    <div class="up-hist-item ${toneClass}">
+      <div class="up-hist-top">
+        <div>
+          <span class="up-hist-actor">${esc(latest.byName || "Admin")}</span>
+          ${latest.byEmail ? `<span class="up-hist-email"> • ${esc(latest.byEmail)}</span>` : ""}
         </div>
-        <div class="up-hist-summary">${esc(h.note || "ইউজার আপডেট করা হয়েছে")}</div>
-        ${changes.length ? `
-          <div class="up-hist-changes">
-            ${changes.map((c) => `
-              <div class="up-hist-diff">
-                <b>${esc(c.label)}:</b> ${esc(c.from || "-")} → <b>${esc(c.to || "-")}</b>
-              </div>
-            `).join("")}
-          </div>
-        ` : ""}
-        <div class="up-hist-time">🕒 ${esc(formatHistoryDate(h.at || h.timestamp))}</div>
+        <span class="up-hist-badge ${toneClass}">${esc(badgeText)}</span>
       </div>
-    `;
-  }).join("");
+      <div class="up-hist-summary">${esc(latest.note || "ইউজার আপডেট করা হয়েছে")}</div>
+      ${changes.length ? `
+        <div class="up-hist-changes">
+          ${changes.map((c) => `
+            <div class="up-hist-diff">
+              <b>${esc(c.label)}:</b> ${esc(c.from || "-")} → <b>${esc(c.to || "-")}</b>
+            </div>
+          `).join("")}
+        </div>
+      ` : ""}
+      <div class="up-hist-time">🕒 ${esc(formatHistoryDate(latest.at || latest.timestamp))}</div>
+    </div>
+  `;
 }
 
 async function ensurePlanPricesLoaded() {
@@ -882,8 +881,8 @@ export async function initUsers() {
       </div>
 
       <div class="card u-light-card mt-12">
-        <div class="tag" style="margin-bottom:8px;">ADMIN UPDATE HISTORY (${adminHist.length})</div>
-        ${renderAdminHistoryList(adminHist)}
+        <div class="tag" style="margin-bottom:8px;">ADMIN UPDATE HISTORY</div>
+        ${renderSingleAdminHistory(adminHist)}
       </div>
 
       <div class="grid2 mt-12">
@@ -892,7 +891,7 @@ export async function initUsers() {
           ${userWd.map(w => `<div class="subbox u-light-subbox"><div><b>${w.Amount || w.amount || 0} Tk</b><div class="muted">${w.Number || w.number || ""} • ${w.status || w.Status || "pending"}</div></div><span class="tag">${w.date || ""}</span></div>`).join("") || `<div class="muted">কোনো Withdrawal Log নেই</div>`}
         </div>
         <div class="card u-light-card">
-          <div class="tag" style="margin-bottom:8px;">USER ACTIVITY / HISTORY LOG (${userHist.length})</div>
+          <div class="tag" style="margin-bottom:8px;">USER ACTIVITY LOG (${userHist.length})</div>
           ${userHist.map(h => `<div class="subbox u-light-subbox"><div><b>${h.Hold || "-"}</b><div class="muted">${h.TrxId || ""} • ${h.Amount || 0} • ${h.Status || ""}</div></div><span class="tag">${h.date || ""}</span></div>`).join("") || `<div class="muted">কোনো Activity Log নেই</div>`}
         </div>
       </div>
