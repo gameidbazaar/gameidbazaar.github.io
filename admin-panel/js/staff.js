@@ -3,9 +3,18 @@ import { getAuth, createUserWithEmailAndPassword, signOut as secondarySignOut } 
 import { OWNER_UID, firebaseConfig, safeGet, dbSet, dbRemove, logAdminAction } from "./firebase-init.js";
 
 const MODULES = [
-  "users_view","withdraw_manage","deposit_manage","complaints_manage",
-  "posts_moderate","app_config","apk_manage","buy_plan","users_ban"
+  ["users_view", "Users View"],
+  ["withdraw_manage", "Withdraw View"],
+  ["deposit_manage", "Add Money View"],
+  ["complaints_manage", "Complaints View"],
+  ["posts_moderate", "Posts View"],
+  ["app_config", "App Config"],
+  ["apk_manage", "APK Manage"],
+  ["buy_plan", "Buy Plan"],
+  ["users_ban", "Users Ban"]
 ];
+
+const MODULE_KEYS = MODULES.map(([k]) => k);
 
 const FIELDS = [
   "Frist Name","Last Name","Email","PIN","Number","Birth Day","Din","Gender",
@@ -21,31 +30,38 @@ const SWITCH_KEYS = [
 ];
 
 const PLAN_PERMS = [
-  ["badge_plan", "Badge Subscription (7D/30D/365D)"],
-  ["creator_plan", "Creator Subscription (7D/30D/365D)"],
-  ["withdraw_lock", "Withdraw Lock Timer (16 Days)"],
-  ["withdraw_all", "Withdraw: All History (Auto-Select All)"],
-  ["withdraw_pending", "Withdraw: Pending (V = View, E = Send Processing)"],
-  ["withdraw_processing", "Withdraw: Processing (V = View, E = Complete/Cancel)"],
-  ["withdraw_complete", "Withdraw: Complete (V = View)"],
-  ["withdraw_cancel", "Withdraw: Cancel (V = View)"],
-  ["addmoney_all", "Add Money: All History (Auto-Select All)"],
-  ["addmoney_pending", "Add Money: Pending (V = View, E = Send Processing)"],
-  ["addmoney_processing", "Add Money: Processing (V = View, E = Complete/Cancel)"],
-  ["addmoney_complete", "Add Money: Complete (V = View)"],
-  ["addmoney_cancel", "Add Money: Cancel (V = View)"]
+  ["badge_plan", "Badge Subscription"],
+  ["creator_plan", "Creator Subscription"],
+  ["withdraw_lock", "Withdraw Lock Timer"],
+  ["posts_all", "Posts: All"],
+  ["posts_pending", "Posts: Pending"],
+  ["posts_approved", "Posts: Approved"],
+  ["withdraw_all", "Withdraw: All"],
+  ["withdraw_pending", "Withdraw: Pending"],
+  ["withdraw_processing", "Withdraw: Processing"],
+  ["withdraw_complete", "Withdraw: Complete"],
+  ["withdraw_cancel", "Withdraw: Cancel"],
+  ["addmoney_all", "Add Money: All"],
+  ["addmoney_pending", "Add Money: Pending"],
+  ["addmoney_processing", "Add Money: Processing"],
+  ["addmoney_complete", "Add Money: Complete"],
+  ["addmoney_cancel", "Add Money: Cancel"]
 ];
 
+const POST_CHILD_KEYS = ["posts_pending", "posts_approved"];
 const WITHDRAW_CHILD_KEYS = ["withdraw_pending", "withdraw_processing", "withdraw_complete", "withdraw_cancel"];
 const ADDMONEY_CHILD_KEYS = ["addmoney_pending", "addmoney_processing", "addmoney_complete", "addmoney_cancel"];
 
-const ALL_MODS = Object.fromEntries(MODULES.map(m => [m, true]));
+const ALL_MODS = Object.fromEntries(MODULE_KEYS.map(m => [m, true]));
 const ALL_FIELDS = Object.fromEntries(FIELDS.map(f => [f, { view: true, edit: true }]));
 const ALL_SWITCHES = Object.fromEntries(SWITCH_KEYS.map(s => [s, true]));
 const ALL_PLANS = {
   badge_plan: { view: true, edit: true },
   creator_plan: { view: true, edit: true },
   withdraw_lock: { view: true, edit: true },
+  posts_all: { view: true, edit: true },
+  posts_pending: { view: true, edit: true },
+  posts_approved: { view: true, edit: true },
   withdraw_all: { view: true, edit: true },
   withdraw_pending: { view: true, edit: true },
   withdraw_processing: { view: true, edit: true },
@@ -81,21 +97,7 @@ const ROLE_PRESETS = {
     switches: {
       "Account Active": true, "Suspension": true, "Creator": true, "Withdraw Lock": true
     },
-    plans: {
-      badge_plan: { view: true, edit: true },
-      creator_plan: { view: true, edit: true },
-      withdraw_lock: { view: true, edit: true },
-      withdraw_all: { view: true, edit: true },
-      withdraw_pending: { view: true, edit: true },
-      withdraw_processing: { view: true, edit: true },
-      withdraw_complete: { view: true, edit: false },
-      withdraw_cancel: { view: true, edit: false },
-      addmoney_all: { view: true, edit: true },
-      addmoney_pending: { view: true, edit: true },
-      addmoney_processing: { view: true, edit: true },
-      addmoney_complete: { view: true, edit: false },
-      addmoney_cancel: { view: true, edit: false }
-    }
+    plans: { ...ALL_PLANS }
   },
   manager: {
     modules: {
@@ -120,6 +122,9 @@ const ROLE_PRESETS = {
       badge_plan: { view: true, edit: false },
       creator_plan: { view: true, edit: false },
       withdraw_lock: { view: true, edit: false },
+      posts_all: { view: false, edit: false },
+      posts_pending: { view: false, edit: false },
+      posts_approved: { view: false, edit: false },
       withdraw_all: { view: true, edit: false },
       withdraw_pending: { view: true, edit: false },
       withdraw_processing: { view: true, edit: false },
@@ -152,6 +157,9 @@ const ROLE_PRESETS = {
       badge_plan: { view: false, edit: false },
       creator_plan: { view: false, edit: false },
       withdraw_lock: { view: false, edit: false },
+      posts_all: { view: true, edit: true },
+      posts_pending: { view: true, edit: true },
+      posts_approved: { view: true, edit: false },
       withdraw_all: { view: false, edit: false },
       withdraw_pending: { view: false, edit: false },
       withdraw_processing: { view: false, edit: false },
@@ -187,7 +195,7 @@ export async function initStaff() {
       <div class="tag" style="margin-bottom:8px;">নতুন স্টাফ অ্যাকাউন্ট তৈরি</div>
       <div class="grid2">
         <label>Name <input id="newStaffName" placeholder="স্টাফের নাম" /></label>
-        <label>Role (Auto-Suggest)
+        <label>Role
           <select id="staffRoleSelect">
             <option value="admin">Admin</option>
             <option value="sub_admin">Sub-Admin</option>
@@ -240,33 +248,32 @@ export async function initStaff() {
 
   permsHost.innerHTML = `
     <div class="card">
-      <div class="tag" style="margin-bottom:8px;">Modules</div>
+      <div class="tag" style="margin-bottom:8px;">Modules Access</div>
       <div class="perm-box">
-        ${MODULES.map(m => `<label class="perm-item"><span>${m}</span><input type="checkbox" data-mod="${m}" /></label>`).join("")}
+        ${MODULES.map(([k, lbl]) => `<label class="perm-item"><span>${lbl}</span><input type="checkbox" data-mod="${k}" /></label>`).join("")}
       </div>
     </div>
     <div class="card">
-      <div class="tag" style="margin-bottom:8px;">Plan, Lock, Withdraw & Add Money Permissions (V = View, E = Edit)</div>
+      <div class="tag" style="margin-bottom:8px;">Posts, Plans, Withdraw & Add Money (V = View, E = Edit)</div>
       <div class="perm-box">
         ${PLAN_PERMS.map(([k, lbl]) => `<div class="perm-item"><span>${lbl}</span><span class="row"><label><input type="checkbox" data-pv="${k}" />V</label><label><input type="checkbox" data-pe="${k}" />E</label></span></div>`).join("")}
       </div>
     </div>
     <div class="card">
-      <div class="tag" style="margin-bottom:8px;">Fields (V = View, E = Edit)</div>
+      <div class="tag" style="margin-bottom:8px;">User Fields (V = View, E = Edit)</div>
       <div class="perm-box">
         ${FIELDS.map(f => `<div class="perm-item"><span>${f}</span><span class="row"><label><input type="checkbox" data-fv="${f}" />V</label><label><input type="checkbox" data-fe="${f}" />E</label></span></div>`).join("")}
       </div>
     </div>
     <div class="card">
-      <div class="tag" style="margin-bottom:8px;">Switches Edit</div>
+      <div class="tag" style="margin-bottom:8px;">Switches Control</div>
       <div class="perm-box">
         ${SWITCH_KEYS.map(s => `<label class="perm-item"><span>${s}</span><input type="checkbox" data-sw="${s}" /></label>`).join("")}
       </div>
     </div>
   `;
 
-  // All History টিক দিলে সবগুলো অটো টিক হবে
-  function bindAutoSelect(allKey, childKeys) {
+  function bindAutoSelect(allKey, childKeys, editAllChildren = false) {
     const allV = permsHost.querySelector(`[data-pv="${allKey}"]`);
     const allE = permsHost.querySelector(`[data-pe="${allKey}"]`);
     if (allV) {
@@ -291,7 +298,7 @@ export async function initStaff() {
           const cv = permsHost.querySelector(`[data-pv="${ck}"]`);
           const ce = permsHost.querySelector(`[data-pe="${ck}"]`);
           if (checked && cv) cv.checked = true;
-          if (ce && (ck.endsWith("_pending") || ck.endsWith("_processing"))) {
+          if (ce && (editAllChildren || ck.endsWith("_pending") || ck.endsWith("_processing"))) {
             ce.checked = checked;
           }
         });
@@ -299,12 +306,13 @@ export async function initStaff() {
     }
   }
 
-  bindAutoSelect("withdraw_all", WITHDRAW_CHILD_KEYS);
-  bindAutoSelect("addmoney_all", ADDMONEY_CHILD_KEYS);
+  bindAutoSelect("posts_all", POST_CHILD_KEYS, true);
+  bindAutoSelect("withdraw_all", WITHDRAW_CHILD_KEYS, false);
+  bindAutoSelect("addmoney_all", ADDMONEY_CHILD_KEYS, false);
 
   function applyPreset(roleKey) {
     const preset = ROLE_PRESETS[roleKey] || ROLE_PRESETS.moderator;
-    MODULES.forEach(m => {
+    MODULE_KEYS.forEach(m => {
       const el = permsHost.querySelector(`[data-mod="${m}"]`);
       if (el) el.checked = !!preset.modules?.[m];
     });
@@ -330,7 +338,7 @@ export async function initStaff() {
 
   function readPerms() {
     const modObj = {};
-    MODULES.forEach(m => { modObj[m] = !!permsHost.querySelector(`[data-mod="${m}"]`)?.checked; });
+    MODULE_KEYS.forEach(m => { modObj[m] = !!permsHost.querySelector(`[data-mod="${m}"]`)?.checked; });
 
     const planObj = {};
     PLAN_PERMS.forEach(([k]) => {
@@ -387,7 +395,7 @@ export async function initStaff() {
 
     roleSelect.value = ROLE_PRESETS[roleVal] ? roleVal : "moderator";
 
-    MODULES.forEach(m => {
+    MODULE_KEYS.forEach(m => {
       const el = permsHost.querySelector(`[data-mod="${m}"]`);
       if (el) el.checked = mp ? !!mp[m] : !!ROLE_PRESETS[roleSelect.value]?.modules?.[m];
     });
