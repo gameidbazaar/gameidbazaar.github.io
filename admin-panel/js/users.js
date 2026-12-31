@@ -69,6 +69,7 @@ let activeUid = null;
 let planBuy = {};
 let searchMode = "email";
 let countdownTimer = null;
+const adminHistCache = {};
 
 function esc(s) {
   return String(s ?? "")
@@ -103,10 +104,20 @@ function formatHistoryDate(isoOrNum) {
   }
 }
 
+function countMapOrNum(val) {
+  if (typeof val === "number") return Number.isFinite(val) ? val : 0;
+  if (typeof val === "string") {
+    const n = Number(val.replace(/[^0-9.-]/g, ""));
+    return Number.isFinite(n) ? n : 0;
+  }
+  if (val && typeof val === "object") return Object.keys(val).length;
+  return 0;
+}
+
 async function resolveActorInfo() {
   const u = auth?.currentUser;
-  const uid = u?.uid || "";
-  const email = (u?.email || "").trim();
+  const uid = u?.uid || ctx?.uid || "";
+  const email = (u?.email || ctx?.email || "").trim();
   let profileName = "";
 
   if (uid) {
@@ -133,11 +144,13 @@ function injectUserPremiumStyles() {
   style.id = "user-premium-styles";
   style.textContent = `
     .up-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
-      gap: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      width: 100%;
     }
     .up-card {
+      width: 100%;
       background: #fff;
       border: 1px solid #e2e8f0;
       border-radius: 18px;
@@ -476,20 +489,21 @@ function parseFee(val) {
 }
 
 async function pushHistory(uid, hold, trxId, amount, status) {
-  const db = getDatabase();
-  const k = push(ref(db, HISTORY_NODE)).key;
-  const dateStr = new Date().toLocaleString("en-GB", {
-    day:"2-digit", month:"short", year:"numeric", hour:"2-digit", minute:"2-digit", hour12:true
-  }).replace(/,/g, "");
-  await update(ref(db, `${HISTORY_NODE}/${k}`), {
-    Hold: hold, Number: "", TrxId: trxId, Amount: String(amount), Status: status, date: dateStr, Uid: uid, Key: k
-  });
+  try {
+    const db = getDatabase();
+    const k = push(ref(db, HISTORY_NODE)).key;
+    const dateStr = new Date().toLocaleString("en-GB", {
+      day:"2-digit", month:"short", year:"numeric", hour:"2-digit", minute:"2-digit", hour12:true
+    }).replace(/,/g, "");
+    await update(ref(db, `${HISTORY_NODE}/${k}`), {
+      Hold: hold, Number: "", TrxId: trxId, Amount: String(amount), Status: status, date: dateStr, Uid: uid, Key: k
+    });
+  } catch (_) {}
 }
 
 async function pushAdminHistory(uid, { actionType, summary, changes = [], meta = {} }) {
   const actor = await resolveActorInfo();
-  const db = getDatabase();
-  const k = push(ref(db, `${ADMIN_HISTORY_NODE}/${uid}`)).key;
+  const k = `local_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const entry = {
     key: k,
     at: new Date().toISOString(),
@@ -502,13 +516,24 @@ async function pushAdminHistory(uid, { actionType, summary, changes = [], meta =
     byEmail: actor.email,
     byRole: actor.roleLabel
   };
-  await update(ref(db, `${ADMIN_HISTORY_NODE}/${uid}/${k}`), entry);
-  await logAdminAction(`user_${actionType}`, uid, {
-    byName: actor.name,
-    byEmail: actor.email,
-    changes,
-    ...meta
-  });
+
+  adminHistCache[uid] = [entry, ...(adminHistCache[uid] || [])];
+
+  try {
+    const db = getDatabase();
+    const dbKey = push(ref(db, `${ADMIN_HISTORY_NODE}/${uid}`)).key || k;
+    entry.key = dbKey;
+    await update(ref(db, `${ADMIN_HISTORY_NODE}/${uid}/${dbKey}`), entry);
+  } catch (_) {}
+
+  try {
+    await logAdminAction(`user_${actionType}`, uid, {
+      byName: actor.name,
+      byEmail: actor.email,
+      changes,
+      ...meta
+    });
+  } catch (_) {}
 }
 
 function renderSingleAdminHistory(items) {
@@ -570,6 +595,8 @@ export async function initUsers() {
   const legacyCommentsMap = legacyCommentsRaw || {};
 
   const userCommentCounts = {};
+  const userPostLikeCounts = {};
+
   Object.values(legacyCommentsMap).forEach((postCmts) => {
     if (!postCmts || typeof postCmts !== "object") return;
     Object.values(postCmts).forEach((c) => {
@@ -577,13 +604,20 @@ export async function initUsers() {
       if (cuid) userCommentCounts[cuid] = (userCommentCounts[cuid] || 0) + 1;
     });
   });
+
   Object.values(postsMap).forEach((p) => {
+    if (!p || typeof p !== "object") return;
+    const ownerUid = String(p?.uid || p?.Uid || "").trim();
+    if (ownerUid) {
+      userPostLikeCounts[ownerUid] = (userPostLikeCounts[ownerUid] || 0) + countMapOrNum(p?.likes ?? p?.likeCount);
+    }
     const cmts = p?.comments;
-    if (!cmts || typeof cmts !== "object") return;
-    Object.values(cmts).forEach((c) => {
-      const cuid = String(c?.uid || "").trim();
-      if (cuid) userCommentCounts[cuid] = (userCommentCounts[cuid] || 0) + 1;
-    });
+    if (cmts && typeof cmts === "object") {
+      Object.values(cmts).forEach((c) => {
+        const cuid = String(c?.uid || "").trim();
+        if (cuid) userCommentCounts[cuid] = (userCommentCounts[cuid] || 0) + 1;
+      });
+    }
   });
 
   swapBtn.onclick = () => {
@@ -608,10 +642,17 @@ export async function initUsers() {
           const susp = String(u?.Suspension) === "true";
           const name = `${u?.["Frist Name"] || ""} ${u?.["Last Name"] || ""}`.trim() || "User";
           const badgeHtml = renderBadgeIcon(u?.["Verified Badge"], 17);
-          const followers = Number(u?.Followers || 0) || 0;
-          const following = Number(u?.Following || 0) || 0;
-          const likes = Math.max(Number(u?.Liked || 0) || 0, Number(u?.Like || 0) || 0);
-          const comments = userCommentCounts[uid] || Number(u?.Review || 0) || 0;
+          const followers = parseFee(u?.Followers);
+          const following = parseFee(u?.Following);
+          const likes = Math.max(
+            parseFee(u?.Liked),
+            parseFee(u?.Like),
+            Number(userPostLikeCounts[uid] || 0)
+          );
+          const comments = Math.max(
+            Number(userCommentCounts[uid] || 0),
+            parseFee(u?.Review)
+          );
           const balance = parseFee(u?.["Withraw Balance"]);
 
           return `
@@ -731,7 +772,18 @@ export async function initUsers() {
 
     const userHist = Object.values(allHistory || {}).filter(x => String(x?.Uid || x?.uid || "") === uid).reverse();
     const userWd = Object.values(allWithdraw || {}).filter(x => String(x?.Uid || x?.uid || "") === uid).reverse();
-    const adminHist = Object.values(adminHistRaw || {}).sort((a, b) => Number(b?.timestamp || 0) - Number(a?.timestamp || 0));
+
+    const remoteAdminHist = Object.values(adminHistRaw || {}).filter(x => x && typeof x === "object");
+    const cachedAdminHist = adminHistCache[uid] || [];
+    const seenKeys = new Set();
+    const adminHist = [...cachedAdminHist, ...remoteAdminHist]
+      .filter((item) => {
+        const k = String(item?.key || `${item?.timestamp || ""}_${item?.note || ""}`);
+        if (seenKeys.has(k)) return false;
+        seenKeys.add(k);
+        return true;
+      })
+      .sort((a, b) => Number(b?.timestamp || 0) - Number(a?.timestamp || 0));
 
     const bExp = Number(u["Badge Expire At"] || 0);
     const cExp = Number(u["Creator Expire At"] || 0);
