@@ -75,9 +75,7 @@ function resolveUserInfo(uid, usersMap, fallbackName = "User", fallbackAvatar = 
 function getEngagementMeta(views, likes, comments) {
   const v = Math.max(0, Number(views) || 0);
   const totalEng = Math.max(0, Number(likes) || 0) + Math.max(0, Number(comments) || 0);
-  if (v === 0 && totalEng === 0) {
-    return { pct: 8, label: "নতুন পোস্ট", tone: "neutral" };
-  }
+  if (v === 0 && totalEng === 0) return { pct: 8, label: "নতুন পোস্ট", tone: "neutral" };
   const base = Math.max(v, 1);
   const ratio = (totalEng / base) * 100;
   const pct = Math.min(100, Math.max(14, Math.round(ratio * 2.2 + Math.min(v / 50, 35))));
@@ -172,7 +170,11 @@ function injectPostStyles() {
   const style = document.createElement("style");
   style.id = "admin-post-styles";
   style.textContent = `
-    .ap-filter-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+    .ap-toolbar {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; flex-wrap: wrap; margin-bottom: 16px;
+    }
+    .ap-filter-bar { display: flex; gap: 8px; flex-wrap: wrap; }
     .ap-tab {
       width: auto !important; flex: 0 0 auto !important;
       padding: 8px 16px; border-radius: 999px; border: 1px solid #cbd5e1;
@@ -180,6 +182,30 @@ function injectPostStyles() {
       cursor: pointer; white-space: nowrap;
     }
     .ap-tab.active { background: #0f172a; border-color: #0f172a; color: #fff; }
+
+    .ap-search-wrap {
+      position: relative; display: flex; align-items: center;
+      flex: 1; min-width: 240px; max-width: 380px;
+    }
+    .ap-search-icon {
+      position: absolute; left: 12px; font-size: 14px; color: #64748b; pointer-events: none;
+    }
+    .ap-search-input {
+      width: 100% !important; padding: 9px 34px 9px 36px !important;
+      border-radius: 999px !important; border: 1px solid #cbd5e1 !important;
+      background: #f8fafc !important; font-size: 13px !important; color: #0f172a !important;
+    }
+    .ap-search-input:focus {
+      background: #fff !important; border-color: #0284c7 !important;
+      box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.12) !important;
+    }
+    .ap-search-clear {
+      position: absolute; right: 6px; width: 24px !important; height: 24px !important;
+      padding: 0 !important; border-radius: 999px !important; border: none !important;
+      background: #e2e8f0 !important; color: #334155 !important; font-size: 11px !important;
+      cursor: pointer; display: grid; place-items: center;
+    }
+
     .ap-grid {
       display: grid; grid-template-columns: repeat(auto-fill, minmax(335px, 1fr)); gap: 18px;
     }
@@ -311,7 +337,9 @@ function injectPostStyles() {
       width: 100%; padding: 9px 11px; border-radius: 10px; border: 1px solid #cbd5e1;
       background: #f8fafc; color: #0f172a; font-size: 13px; font-family: inherit;
     }
-    .ap-field input[readonly] { background: #e2e8f0; color: #475569; cursor: not-allowed; }
+    .ap-field input[readonly], .ap-field select:disabled {
+      background: #e2e8f0; color: #475569; cursor: not-allowed;
+    }
     .ap-modal-foot {
       padding: 12px 18px; border-top: 1px solid #e2e8f0; display: flex;
       justify-content: flex-end; gap: 8px; background: #f8fafc;
@@ -329,17 +357,12 @@ function injectPostStyles() {
     .ap-user-name { font-size: 13.5px; font-weight: 800; color: #0f172a; display: flex; align-items: center; gap: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .ap-user-time { font-size: 11px; color: #64748b; margin-top: 2px; }
 
-    .ap-cmt-item {
-      background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 10px 12px; margin-bottom: 9px;
-    }
+    .ap-cmt-item { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 10px 12px; margin-bottom: 9px; }
     .ap-cmt-item.reply { margin-left: 20px; background: #f5f3ff; border-color: #ddd6fe; }
     .ap-cmt-head { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; }
     .ap-cmt-text { font-size: 13px; color: #1e293b; line-height: 1.45; margin-bottom: 7px; }
     .ap-cmt-acts { display: flex; gap: 8px; }
-    .ap-mini-btn {
-      width: auto !important; flex: 0 0 auto !important;
-      border: none; border-radius: 7px; padding: 4px 10px; font-size: 11.5px; font-weight: 700; cursor: pointer; color: #fff;
-    }
+    .ap-mini-btn { width: auto !important; flex: 0 0 auto !important; border: none; border-radius: 7px; padding: 4px 10px; font-size: 11.5px; font-weight: 700; cursor: pointer; color: #fff; }
 
     .ap-toast-host { position: fixed; top: 18px; right: 18px; z-index: 10080; display: flex; flex-direction: column; gap: 8px; }
     .ap-toast {
@@ -378,11 +401,16 @@ async function copyText(text, btnEl) {
 
 async function getCurrentPostPerms() {
   const uid = auth?.currentUser?.uid || "";
+  const PF_KEYS = [
+    "pf_status","pf_title","pf_price","pf_discount","pf_cat","pf_name",
+    "pf_uid","pf_level","pf_region","pf_phone","pf_banner","pf_video"
+  ];
   if (!uid || uid === OWNER_UID) {
     return {
       isOwner: true,
-      allView: true, pendingView: true, pendingEdit: true,
-      approvedView: true, approvedEdit: true
+      allView: true, pendingView: true, approvedView: true,
+      canApprove: true, canPending: true, canManage: true, canDelete: true,
+      fields: Object.fromEntries(PF_KEYS.map((k) => [k, { view: true, edit: true }]))
     };
   }
   const pp = (await safeGet(`admin_plan_permissions/${uid}`)) || {};
@@ -390,17 +418,37 @@ async function getCurrentPostPerms() {
   if (!hasNewPostKeys) {
     return {
       isOwner: false,
-      allView: true, pendingView: true, pendingEdit: true,
-      approvedView: true, approvedEdit: true
+      allView: true, pendingView: true, approvedView: true,
+      canApprove: true, canPending: true, canManage: true, canDelete: true,
+      fields: Object.fromEntries(PF_KEYS.map((k) => [k, { view: true, edit: true }]))
     };
   }
+  const hasGranularActs =
+    pp.post_act_approve !== undefined ||
+    pp.post_act_pending !== undefined ||
+    pp.post_act_manage !== undefined ||
+    pp.post_act_delete !== undefined;
+
+  const fallbackEdit = !!(pp.posts_pending?.edit || pp.posts_approved?.edit || pp.posts_all?.edit);
+  const fields = {};
+  PF_KEYS.forEach((k) => {
+    if (pp[k] !== undefined) {
+      fields[k] = { view: !!pp[k]?.view, edit: !!pp[k]?.view && !!pp[k]?.edit };
+    } else {
+      fields[k] = { view: !hasGranularActs || fallbackEdit, edit: fallbackEdit };
+    }
+  });
+
   return {
     isOwner: false,
     allView: !!pp.posts_all?.view,
     pendingView: !!pp.posts_pending?.view,
-    pendingEdit: !!pp.posts_pending?.edit,
     approvedView: !!pp.posts_approved?.view,
-    approvedEdit: !!pp.posts_approved?.edit
+    canApprove: hasGranularActs ? !!pp.post_act_approve?.view : fallbackEdit,
+    canPending: hasGranularActs ? !!pp.post_act_pending?.view : fallbackEdit,
+    canManage: hasGranularActs ? !!pp.post_act_manage?.view : fallbackEdit,
+    canDelete: hasGranularActs ? !!pp.post_act_delete?.view : fallbackEdit,
+    fields
   };
 }
 
@@ -448,7 +496,7 @@ function openUsersListPopup(title, entries, usersMap, badgeAssets) {
   document.body.appendChild(backdrop);
 }
 
-function openCommentsPopup(postId, commentsList, usersMap, badgeAssets, onUpdated) {
+function openCommentsPopup(postId, commentsList, usersMap, badgeAssets, canModerateComments, onUpdated) {
   const backdrop = document.createElement("div");
   backdrop.className = "ap-modal-backdrop";
 
@@ -481,10 +529,12 @@ function openCommentsPopup(postId, commentsList, usersMap, badgeAssets, onUpdate
                 </div>
                 ${isReply ? `<div style="font-size:11px;color:#7c3aed;font-weight:700;margin-bottom:3px;">↪ @${esc(c.replyToName)}-এর রিপ্লাই</div>` : ""}
                 <div class="ap-cmt-text" data-text-box="${esc(c.id)}">${esc(c.comment)}</div>
-                <div class="ap-cmt-acts">
-                  <button type="button" class="ap-mini-btn" style="background:#0284c7;" data-edit-cmt="${esc(c.id)}">এডিট</button>
-                  <button type="button" class="ap-mini-btn" style="background:#dc2626;" data-del-cmt="${esc(c.id)}">ডিলিট</button>
-                </div>
+                ${canModerateComments ? `
+                  <div class="ap-cmt-acts">
+                    <button type="button" class="ap-mini-btn" style="background:#0284c7;" data-edit-cmt="${esc(c.id)}">এডিট</button>
+                    <button type="button" class="ap-mini-btn" style="background:#dc2626;" data-del-cmt="${esc(c.id)}">ডিলিট</button>
+                  </div>
+                ` : ""}
               </div>
             `;
           }).join("") : `<p class="ap-confirm-text" style="text-align:center;">এই পোস্টে কোনো কমেন্ট নেই।</p>`}
@@ -500,62 +550,64 @@ function openCommentsPopup(postId, commentsList, usersMap, badgeAssets, onUpdate
       btn.onclick = () => copyText(btn.dataset.copyUid, btn);
     });
 
-    backdrop.querySelectorAll("[data-edit-cmt]").forEach((btn) => {
-      btn.onclick = () => {
-        const cid = btn.dataset.editCmt;
-        const target = items.find((x) => String(x.id) === String(cid));
-        if (!target) return;
-        const boxEl = backdrop.querySelector(`[data-text-box="${CSS.escape(cid)}"]`);
-        if (!boxEl) return;
-        boxEl.innerHTML = `
-          <div class="ap-field">
-            <textarea rows="2" id="editCmtInput_${esc(cid)}">${esc(target.comment)}</textarea>
-            <div style="display:flex;gap:6px;margin-top:4px;">
-              <button type="button" class="ap-mini-btn" style="background:#059669;" data-save-cmt="${esc(cid)}">সেভ</button>
-              <button type="button" class="ap-mini-btn" style="background:#64748b;" data-cancel-cmt="1">বাতিল</button>
+    if (canModerateComments) {
+      backdrop.querySelectorAll("[data-edit-cmt]").forEach((btn) => {
+        btn.onclick = () => {
+          const cid = btn.dataset.editCmt;
+          const target = items.find((x) => String(x.id) === String(cid));
+          if (!target) return;
+          const boxEl = backdrop.querySelector(`[data-text-box="${CSS.escape(cid)}"]`);
+          if (!boxEl) return;
+          boxEl.innerHTML = `
+            <div class="ap-field">
+              <textarea rows="2" id="editCmtInput_${esc(cid)}">${esc(target.comment)}</textarea>
+              <div style="display:flex;gap:6px;margin-top:4px;">
+                <button type="button" class="ap-mini-btn" style="background:#059669;" data-save-cmt="${esc(cid)}">সেভ</button>
+                <button type="button" class="ap-mini-btn" style="background:#64748b;" data-cancel-cmt="1">বাতিল</button>
+              </div>
             </div>
-          </div>
-        `;
-        boxEl.querySelector("[data-cancel-cmt]").onclick = () => renderInner(items);
-        boxEl.querySelector("[data-save-cmt]").onclick = async () => {
-          const nextText = boxEl.querySelector(`#editCmtInput_${CSS.escape(cid)}`).value.trim();
-          if (!nextText) return showToast("কমেন্ট খালি রাখা যাবে না", "warn");
-          const path = target._source === "legacy"
-            ? `post_comments/${postId}/${cid}`
-            : `Nxuri_Publish/${postId}/comments/${cid}`;
-          await dbUpdate(path, { comment: nextText, edited: true });
-          await logAdminAction("comment_edit", `${postId}/${cid}`);
-          target.comment = nextText;
-          target.edited = true;
-          showToast("কমেন্ট আপডেট করা হয়েছে");
-          renderInner(items);
+          `;
+          boxEl.querySelector("[data-cancel-cmt]").onclick = () => renderInner(items);
+          boxEl.querySelector("[data-save-cmt]").onclick = async () => {
+            const nextText = boxEl.querySelector(`#editCmtInput_${CSS.escape(cid)}`).value.trim();
+            if (!nextText) return showToast("কমেন্ট খালি রাখা যাবে না", "warn");
+            const path = target._source === "legacy"
+              ? `post_comments/${postId}/${cid}`
+              : `Nxuri_Publish/${postId}/comments/${cid}`;
+            await dbUpdate(path, { comment: nextText, edited: true });
+            await logAdminAction("comment_edit", `${postId}/${cid}`);
+            target.comment = nextText;
+            target.edited = true;
+            showToast("কমেন্ট আপডেট করা হয়েছে");
+            renderInner(items);
+            if (onUpdated) onUpdated();
+          };
+        };
+      });
+
+      backdrop.querySelectorAll("[data-del-cmt]").forEach((btn) => {
+        btn.onclick = async () => {
+          const cid = btn.dataset.delCmt;
+          const ok = await openConfirmModal({
+            title: "কমেন্ট ডিলিট",
+            message: "আপনি কি নিশ্চিতভাবে এই কমেন্টটি ডিলিট করতে চান?",
+            confirmText: "ডিলিট করুন",
+            danger: true
+          });
+          if (!ok) return;
+          await Promise.all([
+            dbRemove(`Nxuri_Publish/${postId}/comments/${cid}`).catch(() => {}),
+            dbRemove(`post_comments/${postId}/${cid}`).catch(() => {})
+          ]);
+          await logAdminAction("comment_delete", `${postId}/${cid}`);
+          const nextItems = items.filter((x) => String(x.id) !== String(cid));
+          items = nextItems;
+          showToast("কমেন্ট ডিলিট করা সফল হয়েছে", "error");
+          renderInner(nextItems);
           if (onUpdated) onUpdated();
         };
-      };
-    });
-
-    backdrop.querySelectorAll("[data-del-cmt]").forEach((btn) => {
-      btn.onclick = async () => {
-        const cid = btn.dataset.delCmt;
-        const ok = await openConfirmModal({
-          title: "কমেন্ট ডিলিট",
-          message: "আপনি কি নিশ্চিতভাবে এই কমেন্টটি ডিলিট করতে চান?",
-          confirmText: "ডিলিট করুন",
-          danger: true
-        });
-        if (!ok) return;
-        await Promise.all([
-          dbRemove(`Nxuri_Publish/${postId}/comments/${cid}`).catch(() => {}),
-          dbRemove(`post_comments/${postId}/${cid}`).catch(() => {})
-        ]);
-        await logAdminAction("comment_delete", `${postId}/${cid}`);
-        const nextItems = items.filter((x) => String(x.id) !== String(cid));
-        items = nextItems;
-        showToast("কমেন্ট ডিলিট করা সফল হয়েছে", "error");
-        renderInner(nextItems);
-        if (onUpdated) onUpdated();
-      };
-    });
+      });
+    }
   };
 
   backdrop.addEventListener("click", (e) => { if (e.target === backdrop) backdrop.remove(); });
@@ -563,11 +615,110 @@ function openCommentsPopup(postId, commentsList, usersMap, badgeAssets, onUpdate
   document.body.appendChild(backdrop);
 }
 
-function openManagePopup(id, p, onSave) {
+function openManagePopup(id, p, perms, onSave) {
+  const f = perms.fields || {};
+  const canV = (k) => perms.isOwner || !!f[k]?.view;
+  const canE = (k) => perms.isOwner || (!!f[k]?.view && !!f[k]?.edit);
+
   const history = Array.isArray(p.history) ? p.history : [];
   const approved = isApprovedStatus(p?.Nxuri_Status ?? p?.status);
-  const uidVal = String(p?.Uid || p?.uid || "").trim();
   const currentCat = String(p.Nxuri_Gm_Catagory || "ফ্রী ফায়ার").trim();
+  const hasAnyEditableField = Object.values(f).some((x) => x?.view && x?.edit) || perms.isOwner;
+
+  const fieldHtml = [];
+
+  if (canV("pf_status")) {
+    fieldHtml.push(`
+      <label class="ap-field">স্ট্যাটাস
+        <select id="pmStatus" ${canE("pf_status") ? "" : "disabled"}>
+          <option value="true">Approved</option>
+          <option value="Pending">Pending</option>
+        </select>
+      </label>
+    `);
+  }
+  if (canV("pf_title")) {
+    fieldHtml.push(`
+      <label class="ap-field">টাইটেল
+        <input id="pmTitle" value="${esc(p.Nxuri_Id_Title || p.title || "")}" ${canE("pf_title") ? "" : "readonly"} />
+      </label>
+    `);
+  }
+  if (canV("pf_price")) {
+    fieldHtml.push(`
+      <label class="ap-field">বিক্রয় মূল্য (৳)
+        <input id="pmPrice" value="${esc(p.Nxuri_Gm_Price || "")}" ${canE("pf_price") ? "" : "readonly"} />
+      </label>
+    `);
+  }
+  if (canV("pf_discount")) {
+    fieldHtml.push(`
+      <label class="ap-field">ডিসকাউন্ট (৳)
+        <input id="pmDiscount" value="${esc(p.Nxuri_Discount || "0")}" ${canE("pf_discount") ? "" : "readonly"} />
+      </label>
+    `);
+  }
+  if (canV("pf_cat")) {
+    fieldHtml.push(`
+      <label class="ap-field">গেম নাম
+        <select id="pmCat" ${canE("pf_cat") ? "" : "disabled"}>
+          <option value="ফ্রী ফায়ার">ফ্রী ফায়ার</option>
+          <option value="পাবজি">পাবজি</option>
+        </select>
+      </label>
+    `);
+  }
+  if (canV("pf_name")) {
+    fieldHtml.push(`
+      <label class="ap-field">আইডি নাম
+        <input id="pmGmName" value="${esc(p.Nxuri_Gm_Name || "")}" ${canE("pf_name") ? "" : "readonly"} />
+      </label>
+    `);
+  }
+  if (canV("pf_uid")) {
+    fieldHtml.push(`
+      <label class="ap-field">আইডি কোড (UID)
+        <input id="pmGmUid" value="${esc(p.Nxuri_Gm_Uid || "")}" ${canE("pf_uid") ? "" : "readonly"} />
+      </label>
+    `);
+  }
+  if (canV("pf_level")) {
+    fieldHtml.push(`
+      <label class="ap-field">লেভেল
+        <input id="pmLevel" value="${esc(p.Nxuri_Gm_Level || "")}" ${canE("pf_level") ? "" : "readonly"} />
+      </label>
+    `);
+  }
+  if (canV("pf_region")) {
+    fieldHtml.push(`
+      <label class="ap-field">অঞ্চল
+        <select id="pmRegion" ${canE("pf_region") ? "" : "disabled"}>
+          <option value="বাংলাদেশ">বাংলাদেশ</option>
+        </select>
+      </label>
+    `);
+  }
+  if (canV("pf_phone")) {
+    fieldHtml.push(`
+      <label class="ap-field">ফোন নাম্বার
+        <input id="pmPhone" value="${esc(p.Nxuri_Gm_phone || "")}" ${canE("pf_phone") ? "" : "readonly"} />
+      </label>
+    `);
+  }
+  if (canV("pf_banner")) {
+    fieldHtml.push(`
+      <label class="ap-field">ব্যানার লিংক
+        <input id="pmImg" value="${esc(p.Nxuri_Banner || p.image || "")}" ${canE("pf_banner") ? "" : "readonly"} />
+      </label>
+    `);
+  }
+  if (canV("pf_video")) {
+    fieldHtml.push(`
+      <label class="ap-field">ভিডিও লিংক
+        <input id="pmVideo" value="${esc(p.Nxuri_Gm_Video || "")}" ${canE("pf_video") ? "" : "readonly"} />
+      </label>
+    `);
+  }
 
   const backdrop = document.createElement("div");
   backdrop.className = "ap-modal-backdrop";
@@ -578,59 +729,7 @@ function openManagePopup(id, p, onSave) {
         <button type="button" class="ap-modal-x" id="pmCloseX">✕</button>
       </div>
       <div class="ap-modal-body">
-        <div class="ap-modal-grid">
-          <label class="ap-field">পোস্ট কি (লকড)
-            <input value="${esc(id)}" readonly />
-          </label>
-          <label class="ap-field">ইউজার আইডি (লকড)
-            <input value="${esc(uidVal || "-")}" readonly />
-          </label>
-          <label class="ap-field">স্ট্যাটাস
-            <select id="pmStatus">
-              <option value="true">Approved</option>
-              <option value="Pending">Pending</option>
-            </select>
-          </label>
-          <label class="ap-field">টাইটেল
-            <input id="pmTitle" value="${esc(p.Nxuri_Id_Title || p.title || "")}" />
-          </label>
-          <label class="ap-field">বিক্রয় মূল্য (৳)
-            <input id="pmPrice" value="${esc(p.Nxuri_Gm_Price || "")}" />
-          </label>
-          <label class="ap-field">ডিসকাউন্ট (৳)
-            <input id="pmDiscount" value="${esc(p.Nxuri_Discount || "0")}" />
-          </label>
-          <label class="ap-field">গেম নাম
-            <select id="pmCat">
-              <option value="ফ্রী ফায়ার">ফ্রী ফায়ার</option>
-              <option value="পাবজি">পাবজি</option>
-            </select>
-          </label>
-          <label class="ap-field">আইডি নাম
-            <input id="pmGmName" value="${esc(p.Nxuri_Gm_Name || "")}" />
-          </label>
-          <label class="ap-field">আইডি কোড (UID)
-            <input id="pmGmUid" value="${esc(p.Nxuri_Gm_Uid || "")}" />
-          </label>
-          <label class="ap-field">লেভেল
-            <input id="pmLevel" value="${esc(p.Nxuri_Gm_Level || "")}" />
-          </label>
-          <label class="ap-field">অঞ্চল
-            <select id="pmRegion">
-              <option value="বাংলাদেশ">বাংলাদেশ</option>
-            </select>
-          </label>
-          <label class="ap-field">ফোন নাম্বার
-            <input id="pmPhone" value="${esc(p.Nxuri_Gm_phone || "")}" />
-          </label>
-          <label class="ap-field">ব্যানার লিংক
-            <input id="pmImg" value="${esc(p.Nxuri_Banner || p.image || "")}" />
-          </label>
-          <label class="ap-field">ভিডিও লিংক
-            <input id="pmVideo" value="${esc(p.Nxuri_Gm_Video || "")}" />
-          </label>
-        </div>
-
+        ${fieldHtml.length ? `<div class="ap-modal-grid">${fieldHtml.join("")}</div>` : `<p class="ap-confirm-text" style="text-align:center;">আপনার জন্য কোনো ফিল্ড দেখার অনুমতি নেই।</p>`}
         <div class="ap-hist-box">
           <div class="ap-label" style="margin-bottom:6px;">আপডেট হিস্টোরি</div>
           ${history.slice().reverse().slice(0, 5).map((h) => `
@@ -641,52 +740,62 @@ function openManagePopup(id, p, onSave) {
         </div>
       </div>
       <div class="ap-modal-foot">
-        <button type="button" class="ap-btn ap-btn-muted" id="pmCancel" style="flex:0 0 auto;padding:0 16px;">বাতিল</button>
-        <button type="button" class="ap-btn ap-btn-approve" id="pmSave" style="flex:0 0 auto;padding:0 18px;">পরিবর্তন সেভ করুন</button>
+        <button type="button" class="ap-btn ap-btn-muted" id="pmCancel" style="flex:0 0 auto;padding:0 16px;">বন্ধ করুন</button>
+        ${hasAnyEditableField ? `<button type="button" class="ap-btn ap-btn-approve" id="pmSave" style="flex:0 0 auto;padding:0 18px;">পরিবর্তন সেভ করুন</button>` : ""}
       </div>
     </div>
   `;
 
-  backdrop.querySelector("#pmStatus").value = approved ? "true" : "Pending";
-  backdrop.querySelector("#pmCat").value = currentCat === "পাবজি" ? "পাবজি" : "ফ্রী ফায়ার";
-  backdrop.querySelector("#pmRegion").value = "বাংলাদেশ";
+  const stEl = backdrop.querySelector("#pmStatus");
+  if (stEl) stEl.value = approved ? "true" : "Pending";
+  const catEl = backdrop.querySelector("#pmCat");
+  if (catEl) catEl.value = currentCat === "পাবজি" ? "পাবজি" : "ফ্রী ফায়ার";
+  const regEl = backdrop.querySelector("#pmRegion");
+  if (regEl) regEl.value = "বাংলাদেশ";
 
   const close = () => backdrop.remove();
   backdrop.querySelector("#pmCloseX").onclick = close;
   backdrop.querySelector("#pmCancel").onclick = close;
   backdrop.addEventListener("click", (e) => { if (e.target === backdrop) close(); });
 
-  backdrop.querySelector("#pmSave").onclick = async () => {
-    const nextStatus = backdrop.querySelector("#pmStatus").value;
-    const nextCat = backdrop.querySelector("#pmCat").value;
-    const nextHist = [
-      ...history,
-      { at: new Date().toISOString(), status: nextStatus, note: "অ্যাডমিন থেকে তথ্য পরিবর্তন" }
-    ];
+  const saveBtn = backdrop.querySelector("#pmSave");
+  if (saveBtn) {
+    saveBtn.onclick = async () => {
+      const updates = { updatedAt: Date.now() };
+      let nextStatus = approved ? "true" : "Pending";
 
-    await dbUpdate(`Nxuri_Publish/${id}`, {
-      Nxuri_Status: nextStatus,
-      status: nextStatus === "true" ? "approved" : "pending",
-      Nxuri_Id_Title: backdrop.querySelector("#pmTitle").value.trim(),
-      Nxuri_Gm_Price: backdrop.querySelector("#pmPrice").value.trim(),
-      Nxuri_Discount: backdrop.querySelector("#pmDiscount").value.trim(),
-      Nxuri_Gm_Catagory: nextCat,
-      Nxuri_Cat: nextCat,
-      Nxuri_Gm_Name: backdrop.querySelector("#pmGmName").value.trim(),
-      Nxuri_Gm_Uid: backdrop.querySelector("#pmGmUid").value.trim(),
-      Nxuri_Gm_Level: backdrop.querySelector("#pmLevel").value.trim(),
-      Nxuri_Gm_region: backdrop.querySelector("#pmRegion").value,
-      Nxuri_Gm_phone: backdrop.querySelector("#pmPhone").value.trim(),
-      Nxuri_Banner: backdrop.querySelector("#pmImg").value.trim(),
-      Nxuri_Gm_Video: backdrop.querySelector("#pmVideo").value.trim(),
-      history: nextHist,
-      updatedAt: Date.now()
-    });
-    await logAdminAction("post_update", id, { status: nextStatus });
-    close();
-    showToast("পোস্টের তথ্য পরিবর্তন করা হয়েছে");
-    if (onSave) onSave();
-  };
+      if (canE("pf_status") && stEl) {
+        nextStatus = stEl.value;
+        updates.Nxuri_Status = nextStatus;
+        updates.status = nextStatus === "true" ? "approved" : "pending";
+      }
+      if (canE("pf_title")) updates.Nxuri_Id_Title = backdrop.querySelector("#pmTitle").value.trim();
+      if (canE("pf_price")) updates.Nxuri_Gm_Price = backdrop.querySelector("#pmPrice").value.trim();
+      if (canE("pf_discount")) updates.Nxuri_Discount = backdrop.querySelector("#pmDiscount").value.trim();
+      if (canE("pf_cat") && catEl) {
+        updates.Nxuri_Gm_Catagory = catEl.value;
+        updates.Nxuri_Cat = catEl.value;
+      }
+      if (canE("pf_name")) updates.Nxuri_Gm_Name = backdrop.querySelector("#pmGmName").value.trim();
+      if (canE("pf_uid")) updates.Nxuri_Gm_Uid = backdrop.querySelector("#pmGmUid").value.trim();
+      if (canE("pf_level")) updates.Nxuri_Gm_Level = backdrop.querySelector("#pmLevel").value.trim();
+      if (canE("pf_region") && regEl) updates.Nxuri_Gm_region = regEl.value;
+      if (canE("pf_phone")) updates.Nxuri_Gm_phone = backdrop.querySelector("#pmPhone").value.trim();
+      if (canE("pf_banner")) updates.Nxuri_Banner = backdrop.querySelector("#pmImg").value.trim();
+      if (canE("pf_video")) updates.Nxuri_Gm_Video = backdrop.querySelector("#pmVideo").value.trim();
+
+      updates.history = [
+        ...history,
+        { at: new Date().toISOString(), status: nextStatus, note: "অ্যাডমিন থেকে তথ্য পরিবর্তন" }
+      ];
+
+      await dbUpdate(`Nxuri_Publish/${id}`, updates);
+      await logAdminAction("post_update", id, { status: nextStatus });
+      close();
+      showToast("পোস্টের তথ্য পরিবর্তন করা হয়েছে");
+      if (onSave) onSave();
+    };
+  }
 
   document.body.appendChild(backdrop);
 }
@@ -707,6 +816,7 @@ function renderMiniAvatars(uids, usersMap) {
 }
 
 let activeFilter = "all";
+let activeSearch = "";
 
 export async function initPosts() {
   injectPostStyles();
@@ -748,18 +858,45 @@ export async function initPosts() {
   const approvedCount = entries.filter(([, p]) => isApprovedStatus(p?.Nxuri_Status ?? p?.status)).length;
   const pendingCount = allCount - approvedCount;
 
+  const q = activeSearch.trim().toLowerCase();
+
   const filteredEntries = entries.filter(([, p]) => {
     const approved = isApprovedStatus(p?.Nxuri_Status ?? p?.status);
-    if (activeFilter === "pending") return perms.pendingView && !approved;
-    if (activeFilter === "approved") return perms.approvedView && approved;
-    return perms.allView || (approved ? perms.approvedView : perms.pendingView);
+    const tabOk =
+      activeFilter === "pending"
+        ? perms.pendingView && !approved
+        : activeFilter === "approved"
+        ? perms.approvedView && approved
+        : perms.allView || (approved ? perms.approvedView : perms.pendingView);
+
+    if (!tabOk) return false;
+    if (!q) return true;
+
+    const sellerUid = String(p?.Uid || p?.uid || "").trim();
+    const gmUid = String(p?.Nxuri_Gm_Uid || "").trim().toLowerCase();
+    const phone = String(p?.Nxuri_Gm_phone || users[sellerUid]?.["Number"] || "").trim().toLowerCase();
+    return gmUid.includes(q) || phone.includes(q);
   });
 
-  const filterBarHtml = `
-    <div class="ap-filter-bar">
-      ${perms.allView ? `<button type="button" class="ap-tab ${activeFilter === "all" ? "active" : ""}" data-ap-tab="all">All (${allCount})</button>` : ""}
-      ${perms.pendingView ? `<button type="button" class="ap-tab ${activeFilter === "pending" ? "active" : ""}" data-ap-tab="pending">Pending (${pendingCount})</button>` : ""}
-      ${perms.approvedView ? `<button type="button" class="ap-tab ${activeFilter === "approved" ? "active" : ""}" data-ap-tab="approved">Approved (${approvedCount})</button>` : ""}
+  const toolbarHtml = `
+    <div class="ap-toolbar">
+      <div class="ap-filter-bar">
+        ${perms.allView ? `<button type="button" class="ap-tab ${activeFilter === "all" ? "active" : ""}" data-ap-tab="all">All (${allCount})</button>` : ""}
+        ${perms.pendingView ? `<button type="button" class="ap-tab ${activeFilter === "pending" ? "active" : ""}" data-ap-tab="pending">Pending (${pendingCount})</button>` : ""}
+        ${perms.approvedView ? `<button type="button" class="ap-tab ${activeFilter === "approved" ? "active" : ""}" data-ap-tab="approved">Approved (${approvedCount})</button>` : ""}
+      </div>
+
+      <div class="ap-search-wrap">
+        <span class="ap-search-icon">🔍</span>
+        <input
+          type="text"
+          id="apSearchInput"
+          class="ap-search-input"
+          placeholder="আইডি কোড (UID) বা ফোন নাম্বার দিয়ে খুঁজুন..."
+          value="${esc(activeSearch)}"
+        />
+        ${activeSearch ? `<button type="button" id="apSearchClear" class="ap-search-clear" title="মুছুন">✕</button>` : ""}
+      </div>
     </div>
   `;
 
@@ -797,7 +934,11 @@ export async function initPosts() {
     const eng = getEngagementMeta(viewCount, likeCount, cmtCount);
 
     const approved = isApprovedStatus(p?.Nxuri_Status ?? p?.status);
-    const canEditThis = approved ? perms.approvedEdit : perms.pendingEdit;
+    const showApproveBtn = perms.canApprove && !approved;
+    const showPendingBtn = perms.canPending && approved;
+    const showManageBtn = perms.canManage;
+    const showDeleteBtn = perms.isOwner || perms.canDelete;
+    const hasAnyAction = showApproveBtn || showPendingBtn || showManageBtn || showDeleteBtn;
 
     return `
       <div class="ap-card">
@@ -910,17 +1051,41 @@ export async function initPosts() {
             : `<span class="ap-pill-pending">Pending</span>`}
         </div>
 
-        <div class="ap-actions">
-          ${canEditThis && !approved ? `<button type="button" class="ap-btn ap-btn-approve" data-p-approve="${esc(id)}">Approve</button>` : ""}
-          ${canEditThis && approved ? `<button type="button" class="ap-btn ap-btn-pending" data-p-pending="${esc(id)}">Pending</button>` : ""}
-          ${canEditThis ? `<button type="button" class="ap-btn ap-btn-manage" data-p-edit="${esc(id)}">Manage</button>` : ""}
-          ${perms.isOwner || canEditThis ? `<button type="button" class="ap-btn ap-btn-del" data-p-del="${esc(id)}">Delete</button>` : ""}
-        </div>
+        ${hasAnyAction ? `
+          <div class="ap-actions">
+            ${showApproveBtn ? `<button type="button" class="ap-btn ap-btn-approve" data-p-approve="${esc(id)}">Approve</button>` : ""}
+            ${showPendingBtn ? `<button type="button" class="ap-btn ap-btn-pending" data-p-pending="${esc(id)}">Pending</button>` : ""}
+            ${showManageBtn ? `<button type="button" class="ap-btn ap-btn-manage" data-p-edit="${esc(id)}">Manage</button>` : ""}
+            ${showDeleteBtn ? `<button type="button" class="ap-btn ap-btn-del" data-p-del="${esc(id)}">Delete</button>` : ""}
+          </div>
+        ` : ""}
       </div>
     `;
-  }).join("") : "<div class='msg'>এই ক্যাটাগরিতে কোনো পোস্ট নেই।</div>";
+  }).join("") : `<div class="msg">${q ? `"${esc(activeSearch)}" দিয়ে কোনো পোস্ট পাওয়া যায়নি।` : "এই ক্যাটাগরিতে কোনো পোস্ট নেই।"}</div>`;
 
-  box.innerHTML = filterBarHtml + `<div class="ap-grid">${cardsHtml}</div>`;
+  box.innerHTML = toolbarHtml + `<div class="ap-grid">${cardsHtml}</div>`;
+
+  const searchInput = document.getElementById("apSearchInput");
+  if (searchInput) {
+    searchInput.addEventListener("input", () => {
+      activeSearch = searchInput.value;
+      const pos = searchInput.selectionStart;
+      initPosts().then(() => {
+        const nextInput = document.getElementById("apSearchInput");
+        if (nextInput) {
+          nextInput.focus();
+          try { nextInput.setSelectionRange(pos, pos); } catch (_) {}
+        }
+      });
+    });
+  }
+  const clearBtn = document.getElementById("apSearchClear");
+  if (clearBtn) {
+    clearBtn.onclick = () => {
+      activeSearch = "";
+      initPosts();
+    };
+  }
 
   box.querySelectorAll("[data-ap-tab]").forEach((btn) => {
     btn.onclick = () => {
@@ -955,7 +1120,7 @@ export async function initPosts() {
     btn.onclick = () => {
       const id = btn.dataset.openCmts;
       const list = extractCommentsList(posts[id], legacyCommentsAll[id]);
-      openCommentsPopup(id, list, users, badgeAssets, () => initPosts());
+      openCommentsPopup(id, list, users, badgeAssets, perms.isOwner || perms.canDelete || perms.canManage, () => initPosts());
     };
   });
 
@@ -1011,7 +1176,7 @@ export async function initPosts() {
     btn.onclick = () => {
       const id = btn.dataset.pEdit;
       const p = posts[id] || {};
-      openManagePopup(id, p, () => initPosts());
+      openManagePopup(id, p, perms, () => initPosts());
     };
   });
 }
