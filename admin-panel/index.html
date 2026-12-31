@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>GameID Bazaar — Admin Control</title>
-  <link rel="stylesheet" href="./css/admin.css?v=3" />
+  <link rel="stylesheet" href="./css/admin.css?v=5" />
 </head>
 <body>
   <!-- Refresh করলে Login Page Flash বন্ধ করতে Loading Overlay -->
@@ -15,7 +15,7 @@
     </div>
   </section>
 
-  <!-- শুধু Owner ও অনুমোদিত Staff-এর জন্য Login (Customer account ব্লকড) -->
+  <!-- শুধু Owner ও অনুমোদিত Staff-এর জন্য Login -->
   <section id="loginView" class="login-wrap hidden">
     <div class="card login-card">
       <h2 class="gold-text">Admin Login</h2>
@@ -43,13 +43,14 @@
         <div id="roleBadge" class="role-badge">Role</div>
       </div>
 
-      <button class="nav active" data-tab="users" data-perm="users_view">Users</button>
-      <button class="nav" data-tab="withdraw" data-perm="withdraw_manage">Withdraw</button>
-      <button class="nav" data-tab="addmoney" data-perm="deposit_manage">Add Money</button>
-      <button class="nav" data-tab="complaints" data-perm="complaints_manage">Complaint</button>
-      <button class="nav" data-tab="posts" data-perm="posts_moderate">Post</button>
-      <button class="nav" data-tab="plans" data-perm="app_config">Plans &amp; APK</button>
-      <button class="nav" data-tab="staff" data-owner-only="true">Staff Roles</button>
+      <button class="nav active" data-tab="overview">📊 Overview</button>
+      <button class="nav" data-tab="users" data-perm="users_view">👥 Users</button>
+      <button class="nav" data-tab="withdraw" data-perm="withdraw_manage">💸 Withdraw</button>
+      <button class="nav" data-tab="addmoney" data-perm="deposit_manage">💰 Add Money</button>
+      <button class="nav" data-tab="complaints" data-perm="complaints_manage">⚠️ Complaint</button>
+      <button class="nav" data-tab="posts" data-perm="posts_moderate">📝 Post</button>
+      <button class="nav" data-tab="plans" data-perm="app_config">⚙️ Plans &amp; APK</button>
+      <button class="nav" data-tab="staff" data-owner-only="true">🛡️ Staff Roles</button>
 
       <button id="logoutBtn" class="sec mt-auto">লগআউট</button>
     </aside>
@@ -63,10 +64,24 @@
             <span id="topbarIdentity" class="topbar-sub">Loading...</span>
           </div>
         </div>
-        <span id="activeTabLabel" class="tag">Users</span>
+        <span id="activeTabLabel" class="tag">Overview</span>
       </header>
 
-      <div id="tab-users" class="tab">
+      <!-- ডিফল্ট Overview ট্যাব -->
+      <div id="tab-overview" class="tab">
+        <div class="card">
+          <div class="row between">
+            <div>
+              <h3 style="margin:0;">Dashboard Overview</h3>
+              <div class="muted" style="margin-top:2px;">সকল ইউজার, রিকোয়েস্ট, পোস্ট ও স্টাফের রিয়েল-টাইম সামারি</div>
+            </div>
+            <button id="refreshOverviewBtn" class="sec sm" type="button">↻ রিফ্রেশ</button>
+          </div>
+          <div id="overviewStatsBox" class="stats-grid mt-12"></div>
+        </div>
+      </div>
+
+      <div id="tab-users" class="tab hidden">
         <div class="card">
           <div class="row between">
             <h3>All Users</h3>
@@ -112,13 +127,12 @@
         <button id="saveCfgBtn" class="ok sm mt-10">সেভ করুন</button>
       </div>
 
-      <!-- staff.js এখান থেকেই Create Mode / Edit Mode নিয়ন্ত্রণ করবে -->
       <div id="tab-staff" class="tab hidden card">
         <h3>Staff Accounts &amp; Permissions</h3>
       </div>
     </main>
   </section>
 
-  <script type="module" src="./js/firebase-init.js?v=3"></script>
+  <script type="module" src="./js/firebase-init.js?v=5"></script>
 </body>
 </html>
