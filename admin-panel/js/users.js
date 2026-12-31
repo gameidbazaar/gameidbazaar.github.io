@@ -5,16 +5,47 @@ const HISTORY_NODE = "user_history";
 const ADMIN_HISTORY_NODE = "user_admin_history";
 const PLAN_NODE = "user_plan";
 const WITHDRAW_NODE = "user_money_out";
+const POST_LIKES_NODE = "post_likes";
+const USER_FOLLOWS_NODE = "user_follows";
 
 const FIELD_KEYS = [
-  ["Frist Name","First Name","text"],["Last Name","Last Name","text"],["Email","Email","text"],["PIN","PIN","text"],
-  ["Number","Phone","text"],["Birth Day","Birth Day","date"],["Din","Religion","text"],["Gender","Gender","text"],
-  ["Withraw Balance","Main Balance","number"],["Balance","Pending Balance","number"],["Coins","Coins","number"],
-  ["Add Money Tk","Add Money Tk","number"],["Withdraw Tk","Withdraw Tk","number"],
-  ["Total Complaint","Total Complaint","number"],["Total Add Money","Total Add Money","number"],["Total Withraw","Total Withraw","number"],
-  ["Total ID Buy","Total ID Buy","number"],["ID Post","ID Post","number"],["post limit","Post Limit","text"],
-  ["Followers","Followers","number"],["Following","Following","number"],["Liked","Liked","number"],["Like","Like","number"],["Review","Review","number"],
-  ["Profile","Profile URL","text"],["status","Status","text"]
+  ["Frist Name", "First Name", "text"],
+  ["Last Name", "Last Name", "text"],
+  ["Email", "Email", "text"],
+  ["PIN", "PIN", "text"],
+  ["Number", "Phone", "text"],
+  ["Birth Day", "Birth Day", "date"],
+  ["Din", "Religion", "text"],
+  ["Gender", "Gender", "text"],
+  ["Withraw Balance", "Main Balance", "number"],
+  ["Balance", "Pending Balance", "number"],
+  ["Coins", "Coins", "number"],
+  ["Add Money Tk", "Add Money Tk", "number"],
+  ["Withdraw Tk", "Withdraw Tk", "number"],
+  ["Total Complaint", "Total Complaint", "number"],
+  ["Total Add Money", "Total Add Money", "number"],
+  ["Total Withraw", "Total Withraw", "number"],
+  ["Total ID Buy", "Total ID Buy", "number"],
+  ["ID Post", "ID Post", "number"],
+  ["post limit", "Post Limit", "text"],
+  ["Followers", "Followers", "number"],
+  ["Following", "Following", "number"],
+  ["Likes", "Likes (Total)", "number"],
+  ["Liked", "Liked", "number"],
+  ["Like", "Like", "number"],
+  ["Review", "Review", "number"],
+  ["Profile", "Profile URL", "text"],
+  ["status", "Status", "text"]
+];
+
+const DEVICE_META_FIELDS = [
+  ["Device ID", "Device ID", "text"],
+  ["Device Model", "Device Model", "text"],
+  ["Device Version", "Device Version", "text"],
+  ["One Signal", "One Signal ID", "text"],
+  ["Create Time", "Create Time", "text"],
+  ["Online Status", "Online Status", "text"],
+  ["last_seen", "Last Seen", "text"]
 ];
 
 // [dbKey, labelWhenOn, labelWhenOff, onValue, offValue]
@@ -114,6 +145,48 @@ function countMapOrNum(val) {
   return 0;
 }
 
+function parseFee(val) {
+  const n = Number(String(val ?? "0").replace(/[^0-9.]/g, "").trim());
+  return Number.isFinite(n) ? n : 0;
+}
+
+function resolveAvatarUrl(raw) {
+  const u = String(raw || "").trim();
+  if (!u || ["null", "undefined", "false"].includes(u.toLowerCase())) {
+    return "../assets/profile_user.png";
+  }
+  return u;
+}
+
+function extractUidSetFromNode(nodeVal) {
+  const out = [];
+  const seen = new Set();
+  const pushUid = (id, time = 0) => {
+    const clean = String(id || "").trim();
+    if (!clean || seen.has(clean)) return;
+    seen.add(clean);
+    out.push({ uid: clean, time: Number(time) || 0 });
+  };
+
+  if (!nodeVal) return out;
+  if (Array.isArray(nodeVal)) {
+    nodeVal.forEach((v, idx) => {
+      if (typeof v === "string") pushUid(v, idx);
+      else if (v && typeof v === "object") pushUid(v.Uid || v.uid || idx, v.time || v.timestamp || idx);
+    });
+  } else if (typeof nodeVal === "object") {
+    Object.entries(nodeVal).forEach(([k, v], idx) => {
+      if (v === false || v === null) return;
+      if (typeof v === "object") {
+        pushUid(v.Uid || v.uid || k, v.time || v.timestamp || idx);
+      } else {
+        pushUid(k, idx);
+      }
+    });
+  }
+  return out.sort((a, b) => b.time - a.time);
+}
+
 async function resolveActorInfo() {
   const u = auth?.currentUser;
   const uid = u?.uid || ctx?.uid || "";
@@ -143,180 +216,89 @@ function injectUserPremiumStyles() {
   const style = document.createElement("style");
   style.id = "user-premium-styles";
   style.textContent = `
-    .up-grid {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      width: 100%;
-    }
+    .up-grid { display: flex; flex-direction: column; gap: 12px; width: 100%; }
     .up-card {
-      width: 100%;
-      background: #fff;
-      border: 1px solid #e2e8f0;
-      border-radius: 18px;
-      padding: 14px;
-      box-shadow: 0 10px 26px rgba(15, 23, 42, 0.06);
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      cursor: pointer;
+      width: 100%; background: #fff; border: 1px solid #e2e8f0; border-radius: 18px;
+      padding: 14px; box-shadow: 0 10px 26px rgba(15, 23, 42, 0.06);
+      display: flex; flex-direction: column; gap: 12px; cursor: pointer;
       transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease;
     }
-    .up-card:hover {
-      transform: translateY(-2px);
-      border-color: #7dd3fc;
-      box-shadow: 0 16px 34px rgba(15, 23, 42, 0.11);
-    }
-    .up-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-    }
-    .up-user-left {
-      display: flex;
-      align-items: center;
-      gap: 11px;
-      min-width: 0;
-      flex: 1;
-    }
-    .up-avatar {
-      width: 48px;
-      height: 48px;
-      border-radius: 999px;
-      object-fit: cover;
-      border: 2px solid #0284c7;
-      background: #e2e8f0;
-      flex-shrink: 0;
-    }
-    .up-name-line {
-      display: flex;
-      align-items: center;
-      gap: 5px;
-      font-size: 14.5px;
-      font-weight: 800;
-      color: #0f172a;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .up-email {
-      font-size: 12px;
-      color: #64748b;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      margin-top: 2px;
-    }
-    .up-head-right {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      flex-shrink: 0;
-    }
+    .up-card:hover { transform: translateY(-2px); border-color: #7dd3fc; box-shadow: 0 16px 34px rgba(15, 23, 42, 0.11); }
+    .up-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .up-user-left { display: flex; align-items: center; gap: 11px; min-width: 0; flex: 1; }
+    .up-avatar { width: 48px; height: 48px; border-radius: 999px; object-fit: cover; border: 2px solid #0284c7; background: #e2e8f0; flex-shrink: 0; }
+    .up-name-line { display: flex; align-items: center; gap: 5px; font-size: 14.5px; font-weight: 800; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .up-email { font-size: 12px; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+    .up-head-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
     .up-copy-uid-btn {
-      width: auto !important;
-      height: auto !important;
-      margin: 0 !important;
-      padding: 5px 10px !important;
-      border-radius: 999px !important;
-      border: 1px solid #bae6fd !important;
-      background: #f0f9ff !important;
-      color: #0284c7 !important;
-      font-size: 11px !important;
-      font-weight: 800 !important;
-      cursor: pointer;
-      white-space: nowrap;
+      width: auto !important; height: auto !important; margin: 0 !important; padding: 5px 10px !important;
+      border-radius: 999px !important; border: 1px solid #bae6fd !important; background: #f0f9ff !important;
+      color: #0284c7 !important; font-size: 11px !important; font-weight: 800 !important; cursor: pointer; white-space: nowrap;
     }
-    .up-copy-uid-btn:hover {
-      background: #e0f2fe !important;
-    }
-    .up-pill {
-      font-size: 11px;
-      font-weight: 800;
-      padding: 4px 10px;
-      border-radius: 999px;
-      white-space: nowrap;
-    }
+    .up-pill { font-size: 11px; font-weight: 800; padding: 4px 10px; border-radius: 999px; white-space: nowrap; }
     .up-pill-ok { background: #dcfce7; color: #15803d; }
     .up-pill-bad { background: #fee2e2; color: #b91c1c; }
-    .up-stats-grid {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 8px;
+    .up-stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .up-stat-box { background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%); border: 1px solid #e2e8f0; border-radius: 12px; padding: 8px 6px; text-align: center; }
+    .up-stat-num { font-size: 14px; font-weight: 800; color: #0f172a; line-height: 1.2; }
+    .up-stat-lbl { font-size: 10.5px; font-weight: 700; color: #64748b; margin-top: 2px; }
+    .up-foot { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: #475569; padding-top: 4px; border-top: 1px solid #f1f5f9; }
+    .up-bal { font-weight: 800; color: #059669; }
+
+    /* Analytics Overview Cards */
+    .up-analytics-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    @media (max-width: 640px) { .up-analytics-grid { grid-template-columns: 1fr; } }
+    .up-ana-card {
+      background: #ffffff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 12px;
+      display: flex; flex-direction: column; gap: 8px;
     }
-    .up-stat-box {
-      background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
-      border: 1px solid #e2e8f0;
-      border-radius: 12px;
-      padding: 8px 6px;
-      text-align: center;
+    .up-ana-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .up-ana-title { font-size: 12.5px; font-weight: 800; color: #0f172a; }
+    .up-ana-count { font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: #eff6ff; color: #1d4ed8; }
+    .up-ana-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .up-face-stack { display: flex; align-items: center; gap: 6px; min-height: 30px; }
+    .up-face-chip {
+      display: inline-flex; align-items: center; gap: 4px; background: #f8fafc;
+      border: 1px solid #e2e8f0; border-radius: 999px; padding: 2px 8px 2px 2px;
+      font-size: 11px; font-weight: 700; color: #1e293b; max-width: 120px;
     }
-    .up-stat-num {
-      font-size: 14px;
-      font-weight: 800;
-      color: #0f172a;
-      line-height: 1.2;
+    .up-face-av { width: 24px; height: 24px; border-radius: 999px; object-fit: cover; border: 1.5px solid #0284c7; flex-shrink: 0; }
+    .up-see-more-btn {
+      width: auto !important; height: auto !important; margin: 0 !important; padding: 5px 10px !important;
+      border-radius: 999px !important; border: 1px solid #cbd5e1 !important; background: #f8fafc !important;
+      color: #0f172a !important; font-size: 11px !important; font-weight: 800 !important; cursor: pointer; white-space: nowrap;
     }
-    .up-stat-lbl {
-      font-size: 10.5px;
-      font-weight: 700;
-      color: #64748b;
-      margin-top: 2px;
+    .up-see-more-btn:hover { background: #e2e8f0 !important; }
+    .up-list-modal-bg {
+      position: fixed; inset: 0; background: rgba(15, 23, 42, 0.65); z-index: 9999;
+      display: flex; align-items: flex-end; justify-content: center; padding: 12px;
     }
-    .up-foot {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-size: 12px;
-      color: #475569;
-      padding-top: 4px;
-      border-top: 1px solid #f1f5f9;
+    @media (min-width: 640px) { .up-list-modal-bg { align-items: center; } }
+    .up-list-sheet {
+      width: 100%; max-width: 520px; max-height: 82vh; background: #fff; border-radius: 20px;
+      padding: 16px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 24px 48px rgba(15, 23, 42, 0.3);
     }
-    .up-bal {
-      font-weight: 800;
-      color: #059669;
+    .up-list-scroll { overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+    .up-person-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 8px 10px; border: 1px solid #e2e8f0; border-radius: 12px; background: #f8fafc;
     }
+
     .up-hist-item {
-      background: #f8fafc;
-      border: 1px solid #e2e8f0;
-      border-left: 3px solid #0284c7;
-      border-radius: 12px;
-      padding: 10px 12px;
-      margin-bottom: 8px;
+      background: #f8fafc; border: 1px solid #e2e8f0; border-left: 3px solid #0284c7;
+      border-radius: 12px; padding: 10px 12px; margin-bottom: 8px;
     }
     .up-hist-item.approve { border-left-color: #059669; }
     .up-hist-item.pending { border-left-color: #d97706; }
-    .up-hist-top {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
+    .up-hist-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
     .up-hist-actor { font-size: 12.5px; font-weight: 800; color: #0f172a; }
     .up-hist-email { font-size: 11px; color: #64748b; font-weight: 600; }
-    .up-hist-badge {
-      font-size: 10.5px;
-      font-weight: 800;
-      padding: 2px 8px;
-      border-radius: 999px;
-      background: #e0f2fe;
-      color: #0369a1;
-    }
+    .up-hist-badge { font-size: 10.5px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: #e0f2fe; color: #0369a1; }
     .up-hist-badge.approve { background: #dcfce7; color: #15803d; }
     .up-hist-badge.pending { background: #fef3c7; color: #b45309; }
     .up-hist-summary { font-size: 12.5px; font-weight: 700; color: #1e293b; margin-top: 5px; line-height: 1.45; }
     .up-hist-changes { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }
-    .up-hist-diff {
-      font-size: 11.5px;
-      color: #334155;
-      background: #fff;
-      border: 1px solid #e2e8f0;
-      border-radius: 8px;
-      padding: 5px 8px;
-      line-height: 1.35;
-    }
+    .up-hist-diff { font-size: 11.5px; color: #334155; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 5px 8px; line-height: 1.35; }
     .up-hist-time { font-size: 10.5px; color: #64748b; margin-top: 5px; }
   `;
   document.head.appendChild(style);
@@ -338,8 +320,35 @@ function ensureUiShell() {
       if (e.target === backdrop) closeModal();
     });
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && !backdrop.classList.contains("hidden")) closeModal();
+      if (e.key === "Escape") {
+        const listBg = document.getElementById("upPeopleListBackdrop");
+        if (listBg && !listBg.classList.contains("hidden")) {
+          listBg.classList.add("hidden");
+          return;
+        }
+        if (!backdrop.classList.contains("hidden")) closeModal();
+      }
     });
+  }
+
+  if (!document.getElementById("upPeopleListBackdrop")) {
+    const listBg = document.createElement("div");
+    listBg.id = "upPeopleListBackdrop";
+    listBg.className = "up-list-modal-bg hidden";
+    listBg.innerHTML = `
+      <div class="up-list-sheet">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <b id="upPeopleListTitle" style="font-size:15px;color:#0f172a;">লিস্ট</b>
+          <button id="upPeopleListClose" class="sec sm">বন্ধ করুন</button>
+        </div>
+        <div id="upPeopleListBody" class="up-list-scroll"></div>
+      </div>
+    `;
+    document.body.appendChild(listBg);
+    listBg.addEventListener("click", (e) => {
+      if (e.target === listBg) listBg.classList.add("hidden");
+    });
+    document.getElementById("upPeopleListClose").onclick = () => listBg.classList.add("hidden");
   }
 
   if (!document.getElementById("customDialogBackdrop")) {
@@ -451,7 +460,7 @@ function badgeSvgDataUri(color) {
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
-function renderBadgeIcon(badgeVal, size = 20) {
+function renderBadgeIcon(badgeVal, size = 18) {
   const uri = badgeSvgDataUri(badgeVal);
   if (!uri) return "";
   return `<img src="${uri}" alt="${esc(badgeVal)} badge" style="width:${size}px;height:${size}px;vertical-align:middle;display:inline-block;" />`;
@@ -483,17 +492,12 @@ function formatCountdown(targetMs) {
   return `${d}d ${h}h ${m}m ${s}s left`;
 }
 
-function parseFee(val) {
-  const n = Number(String(val ?? "0").replace(/[^0-9.]/g, "").trim());
-  return Number.isFinite(n) ? n : 0;
-}
-
 async function pushHistory(uid, hold, trxId, amount, status) {
   try {
     const db = getDatabase();
     const k = push(ref(db, HISTORY_NODE)).key;
     const dateStr = new Date().toLocaleString("en-GB", {
-      day:"2-digit", month:"short", year:"numeric", hour:"2-digit", minute:"2-digit", hour12:true
+      day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true
     }).replace(/,/g, "");
     await update(ref(db, `${HISTORY_NODE}/${k}`), {
       Hold: hold, Number: "", TrxId: trxId, Amount: String(amount), Status: status, date: dateStr, Uid: uid, Key: k
@@ -587,15 +591,20 @@ export async function initUsers() {
   const sUid = document.getElementById("searchUid");
   const swapBtn = document.getElementById("swapBtn");
 
-  const [postsRaw, legacyCommentsRaw] = await Promise.all([
+  const [postsRaw, legacyCommentsRaw, postLikesRaw, userFollowsRaw] = await Promise.all([
     safeGet("Nxuri_Publish"),
-    safeGet("post_comments")
+    safeGet("post_comments"),
+    safeGet(POST_LIKES_NODE),
+    safeGet(USER_FOLLOWS_NODE)
   ]);
   const postsMap = postsRaw || {};
   const legacyCommentsMap = legacyCommentsRaw || {};
+  const postLikesMap = postLikesRaw || {};
+  const userFollowsMap = userFollowsRaw || {};
 
   const userCommentCounts = {};
   const userPostLikeCounts = {};
+  const userLikersMap = {}; // targetOwnerUid -> Map(likerUid -> { time, postTitle })
 
   Object.values(legacyCommentsMap).forEach((postCmts) => {
     if (!postCmts || typeof postCmts !== "object") return;
@@ -605,11 +614,26 @@ export async function initUsers() {
     });
   });
 
-  Object.values(postsMap).forEach((p) => {
+  Object.entries(postsMap).forEach(([pKey, p]) => {
     if (!p || typeof p !== "object") return;
     const ownerUid = String(p?.uid || p?.Uid || "").trim();
     if (ownerUid) {
-      userPostLikeCounts[ownerUid] = (userPostLikeCounts[ownerUid] || 0) + countMapOrNum(p?.likes ?? p?.likeCount);
+      userPostLikeCounts[ownerUid] = (userPostLikeCounts[ownerUid] || 0) + countMapOrNum(p?.likes ?? p?.likeCount ?? p?.like);
+      if (!userLikersMap[ownerUid]) userLikersMap[ownerUid] = new Map();
+
+      const likesNode = postLikesMap[pKey] || postLikesMap[p?.Key] || {};
+      if (likesNode && typeof likesNode === "object") {
+        Object.entries(likesNode).forEach(([likerUid, val]) => {
+          if (!val) return;
+          const cleanLiker = String(likerUid || "").trim();
+          if (!cleanLiker) return;
+          userLikersMap[ownerUid].set(cleanLiker, {
+            uid: cleanLiker,
+            time: Date.now(),
+            meta: String(p?.Nxuri_Id_Title || pKey)
+          });
+        });
+      }
     }
     const cmts = p?.comments;
     if (cmts && typeof cmts === "object") {
@@ -642,24 +666,22 @@ export async function initUsers() {
           const susp = String(u?.Suspension) === "true";
           const name = `${u?.["Frist Name"] || ""} ${u?.["Last Name"] || ""}`.trim() || "User";
           const badgeHtml = renderBadgeIcon(u?.["Verified Badge"], 17);
-          const followers = parseFee(u?.Followers);
-          const following = parseFee(u?.Following);
+          const followers = Math.max(parseFee(u?.Followers), extractUidSetFromNode(u?.Followers_Users).length);
+          const following = Math.max(parseFee(u?.Following), extractUidSetFromNode(u?.Following_Users).length);
           const likes = Math.max(
+            parseFee(u?.Likes),
             parseFee(u?.Liked),
             parseFee(u?.Like),
             Number(userPostLikeCounts[uid] || 0)
           );
-          const comments = Math.max(
-            Number(userCommentCounts[uid] || 0),
-            parseFee(u?.Review)
-          );
+          const comments = Math.max(Number(userCommentCounts[uid] || 0), parseFee(u?.Review));
           const balance = parseFee(u?.["Withraw Balance"]);
 
           return `
             <div class="up-card" data-open-uid="${esc(uid)}">
               <div class="up-head">
                 <div class="up-user-left">
-                  <img src="${esc(u?.Profile || "../assets/profile_user.png")}" class="up-avatar" alt="" />
+                  <img src="${esc(resolveAvatarUrl(u?.Profile))}" class="up-avatar" onerror="this.onerror=null;this.src='../assets/profile_user.png'" alt="" />
                   <div style="min-width:0;">
                     <div class="up-name-line">
                       <span>${esc(name)}</span>
@@ -718,6 +740,77 @@ export async function initUsers() {
     });
   }
 
+  function openPeopleListModal(title, listEntries) {
+    const bg = document.getElementById("upPeopleListBackdrop");
+    const titleEl = document.getElementById("upPeopleListTitle");
+    const bodyEl = document.getElementById("upPeopleListBody");
+    titleEl.textContent = `${title} (${listEntries.length})`;
+
+    if (!listEntries.length) {
+      bodyEl.innerHTML = `<div class="muted" style="text-align:center;padding:18px;">কোনো তথ্য পাওয়া যায়নি</div>`;
+    } else {
+      bodyEl.innerHTML = listEntries.map((item) => {
+        const peer = ctx.users?.[item.uid] || {};
+        const name = `${peer?.["Frist Name"] || ""} ${peer?.["Last Name"] || ""}`.trim() || item.uid;
+        const avatar = resolveAvatarUrl(peer?.Profile);
+        const badgeHtml = renderBadgeIcon(peer?.["Verified Badge"], 16);
+        return `
+          <div class="up-person-row">
+            <div style="display:flex;align-items:center;gap:9px;min-width:0;">
+              <img src="${esc(avatar)}" onerror="this.onerror=null;this.src='../assets/profile_user.png'" style="width:36px;height:36px;border-radius:999px;object-fit:cover;border:1.5px solid #0284c7;" alt="" />
+              <div style="min-width:0;">
+                <div style="font-size:13px;font-weight:800;color:#0f172a;display:flex;align-items:center;gap:4px;">
+                  <span>${esc(name)}</span>${badgeHtml}
+                </div>
+                <div style="font-size:11px;color:#64748b;">${esc(item.meta || peer?.Email || item.uid)}</div>
+              </div>
+            </div>
+            <button type="button" class="up-copy-uid-btn" data-jump-uid="${esc(item.uid)}">দেখুন</button>
+          </div>
+        `;
+      }).join("");
+
+      bodyEl.querySelectorAll("[data-jump-uid]").forEach((btn) => {
+        btn.onclick = () => {
+          bg.classList.add("hidden");
+          openInspector(btn.dataset.jumpUid);
+        };
+      });
+    }
+    bg.classList.remove("hidden");
+  }
+
+  function renderAnalyticsCardHtml(key, title, totalCount, listEntries) {
+    const topThree = listEntries.slice(0, 3);
+    const facesHtml = topThree.length
+      ? topThree.map((item) => {
+          const peer = ctx.users?.[item.uid] || {};
+          const name = `${peer?.["Frist Name"] || ""} ${peer?.["Last Name"] || ""}`.trim() || item.uid.slice(0, 6);
+          const avatar = resolveAvatarUrl(peer?.Profile);
+          const badgeHtml = renderBadgeIcon(peer?.["Verified Badge"], 13);
+          return `
+            <span class="up-face-chip" title="${esc(name)}">
+              <img src="${esc(avatar)}" onerror="this.onerror=null;this.src='../assets/profile_user.png'" class="up-face-av" alt="" />
+              <span>${esc(name)}</span>${badgeHtml}
+            </span>
+          `;
+        }).join("")
+      : `<span class="muted">কেউ নেই</span>`;
+
+    return `
+      <div class="up-ana-card">
+        <div class="up-ana-top">
+          <span class="up-ana-title">${esc(title)}</span>
+          <span class="up-ana-count">${formatCompact(totalCount)}</span>
+        </div>
+        <div class="up-ana-row">
+          <div class="up-face-stack">${facesHtml}</div>
+          <button type="button" class="up-see-more-btn" data-open-list="${esc(key)}">আরো দেখুন →</button>
+        </div>
+      </div>
+    `;
+  }
+
   async function autoExpireCheck(uid, u) {
     const now = Date.now();
     let changed = false;
@@ -764,14 +857,33 @@ export async function initUsers() {
     await autoExpireCheck(uid, u);
     await ensurePlanPricesLoaded();
 
-    const [allHistory, allWithdraw, adminHistRaw] = await Promise.all([
+    const [allHistory, allWithdraw, adminHistRaw, followsNode] = await Promise.all([
       safeGet(HISTORY_NODE),
       safeGet(WITHDRAW_NODE),
-      safeGet(`${ADMIN_HISTORY_NODE}/${uid}`)
+      safeGet(`${ADMIN_HISTORY_NODE}/${uid}`),
+      safeGet(`${USER_FOLLOWS_NODE}/${uid}`)
     ]);
 
     const userHist = Object.values(allHistory || {}).filter(x => String(x?.Uid || x?.uid || "") === uid).reverse();
     const userWd = Object.values(allWithdraw || {}).filter(x => String(x?.Uid || x?.uid || "") === uid).reverse();
+
+    const followersList = [
+      ...extractUidSetFromNode(u?.Followers_Users),
+      ...extractUidSetFromNode(followsNode?.followers)
+    ].filter((item, i, arr) => arr.findIndex(x => x.uid === item.uid) === i);
+
+    const followingList = [
+      ...extractUidSetFromNode(u?.Following_Users),
+      ...extractUidSetFromNode(followsNode?.following)
+    ].filter((item, i, arr) => arr.findIndex(x => x.uid === item.uid) === i);
+
+    const friendsList = extractUidSetFromNode(u?.Friends_Users);
+    const likersList = Array.from(userLikersMap[uid]?.values() || []);
+
+    const followersTotal = Math.max(parseFee(u?.Followers), followersList.length);
+    const followingTotal = Math.max(parseFee(u?.Following), followingList.length);
+    const friendsTotal = Math.max(friendsList.length, followersList.filter(f => followingList.some(g => g.uid === f.uid)).length);
+    const likesTotal = Math.max(parseFee(u?.Likes), parseFee(u?.Liked), parseFee(u?.Like), likersList.length, Number(userPostLikeCounts[uid] || 0));
 
     const remoteAdminHist = Object.values(adminHistRaw || {}).filter(x => x && typeof x === "object");
     const cachedAdminHist = adminHistCache[uid] || [];
@@ -806,14 +918,14 @@ export async function initUsers() {
         <div class="card u-light-card">
           <div class="tag" style="margin-bottom:8px;">${title}</div>
           ${visibleItems.map(([k, lbl, type]) => {
-            const editable = canEdit(k);
+            const editable = canEdit(k) || ctx.role === "owner";
             const val = u[k] ?? "";
             const displayVal = (k === "Withraw Balance" || k === "Balance" || k === "Add Money Tk" || k === "Withdraw Tk")
               ? `৳${val || 0}`
               : (val || "-");
             return `<div class="subbox u-light-subbox">
-              <div><div class="muted">${lbl}</div><b>${displayVal}</b></div>
-              ${editable ? `<button class="sm" data-edit-field="${k}" data-edit-type="${type}">Edit</button>` : ""}
+              <div style="min-width:0;overflow:hidden;"><div class="muted">${lbl}</div><b style="word-break:break-word;">${esc(displayVal)}</b></div>
+              ${editable ? `<button class="sm" data-edit-field="${esc(k)}" data-edit-type="${esc(type)}">Edit</button>` : ""}
             </div>`;
           }).join("")}
         </div>`;
@@ -821,8 +933,9 @@ export async function initUsers() {
 
     const walletCard = groupHtml("WALLET & TREASURY", FIELD_KEYS.slice(8, 13));
     const identityCard = groupHtml("IDENTITY & CREDENTIALS", FIELD_KEYS.slice(0, 4));
-    const profileCard = groupHtml("PERSONAL PROFILE", FIELD_KEYS.slice(4, 8).concat([FIELD_KEYS[24], FIELD_KEYS[25]]));
-    const activityCard = groupHtml("ACTIVITY, COUNTERS & LIMITS", FIELD_KEYS.slice(13, 24));
+    const profileCard = groupHtml("PERSONAL PROFILE", FIELD_KEYS.slice(4, 8).concat([FIELD_KEYS[25], FIELD_KEYS[26]]));
+    const activityCard = groupHtml("ACTIVITY, COUNTERS & LIMITS", FIELD_KEYS.slice(13, 25));
+    const deviceMetaCard = groupHtml("DEVICE & SESSION INFO", DEVICE_META_FIELDS);
 
     const badgeCardHtml = showBadgeBox ? `
       <div class="card u-light-card">
@@ -896,17 +1009,28 @@ export async function initUsers() {
     inspEl.innerHTML = `
       <div class="u-modal-sticky-header">
         <div class="row">
-          <img src="${esc(u.Profile || "../assets/profile_user.png")}" class="u-avatar-lg" alt="" />
+          <img src="${esc(resolveAvatarUrl(u.Profile))}" onerror="this.onerror=null;this.src='../assets/profile_user.png'" class="u-avatar-lg" alt="" />
           <div>
             <b>${esc(`${u["Frist Name"] || ""} ${u["Last Name"] || ""}`.trim() || uid)} ${renderBadgeIcon(badgeCur, 18)}</b>
-            <div class="muted" id="copyUidBtn" style="cursor:pointer;">Copy UID</div>
+            <div class="muted" id="copyUidBtn" style="cursor:pointer;">Copy UID • ${esc(u["Device Model"] || "No Device Model")}</div>
           </div>
         </div>
         <button id="closeInspBtn" class="sec sm">বন্ধ করুন</button>
       </div>
 
+      <div class="card u-light-card mt-12">
+        <div class="tag" style="margin-bottom:8px;">ANALYTICS OVERVIEW (LIVE SNAPSHOT)</div>
+        <div class="up-analytics-grid">
+          ${renderAnalyticsCardHtml("followers", "Followers (শেষ ৩ জন)", followersTotal, followersList)}
+          ${renderAnalyticsCardHtml("following", "Following (শেষ ৩ জন)", followingTotal, followingList)}
+          ${renderAnalyticsCardHtml("friends", "Friends (শেষ ৩ জন)", friendsTotal, friendsList)}
+          ${renderAnalyticsCardHtml("likes", "Likes / Likers (শেষ ৩ জন)", likesTotal, likersList)}
+        </div>
+      </div>
+
       ${(walletCard || identityCard) ? `<div class="grid2 mt-12">${walletCard}${identityCard}</div>` : ""}
       ${(profileCard || activityCard) ? `<div class="grid2 mt-12">${profileCard}${activityCard}</div>` : ""}
+      ${deviceMetaCard ? `<div class="mt-12">${deviceMetaCard}</div>` : ""}
 
       ${subGridCards.length ? `<div class="grid2 mt-12">${subGridCards.join("")}</div>` : ""}
 
@@ -925,8 +1049,8 @@ export async function initUsers() {
             const disabled = !canSwitchEdit(key);
             const displayLabel = checked ? onLabel : offLabel;
             return `<div class="subbox u-light-subbox">
-              <span data-sw-lbl="${key}" style="font-weight:600;">${displayLabel}</span>
-              <input type="checkbox" style="width:auto;" ${checked ? "checked" : ""} ${disabled ? "disabled" : ""} data-sw-key="${key}" data-on="${onVal}" data-off="${offVal}" data-on-lbl="${onLabel}" data-off-lbl="${offLabel}" />
+              <span data-sw-lbl="${esc(key)}" style="font-weight:600;">${esc(displayLabel)}</span>
+              <input type="checkbox" style="width:auto;" ${checked ? "checked" : ""} ${disabled ? "disabled" : ""} data-sw-key="${esc(key)}" data-on="${esc(onVal)}" data-off="${esc(offVal)}" data-on-lbl="${esc(onLabel)}" data-off-lbl="${esc(offLabel)}" />
             </div>`;
           }).join("")}
         </div>
@@ -940,14 +1064,28 @@ export async function initUsers() {
       <div class="grid2 mt-12">
         <div class="card u-light-card">
           <div class="tag" style="margin-bottom:8px;">WITHDRAWAL LOG (${userWd.length})</div>
-          ${userWd.map(w => `<div class="subbox u-light-subbox"><div><b>${w.Amount || w.amount || 0} Tk</b><div class="muted">${w.Number || w.number || ""} • ${w.status || w.Status || "pending"}</div></div><span class="tag">${w.date || ""}</span></div>`).join("") || `<div class="muted">কোনো Withdrawal Log নেই</div>`}
+          ${userWd.map(w => `<div class="subbox u-light-subbox"><div><b>${esc(w.Amount || w.amount || 0)} Tk</b><div class="muted">${esc(w.Number || w.number || "")} • ${esc(w.status || w.Status || "pending")}</div></div><span class="tag">${esc(w.date || "")}</span></div>`).join("") || `<div class="muted">কোনো Withdrawal Log নেই</div>`}
         </div>
         <div class="card u-light-card">
           <div class="tag" style="margin-bottom:8px;">USER ACTIVITY LOG (${userHist.length})</div>
-          ${userHist.map(h => `<div class="subbox u-light-subbox"><div><b>${h.Hold || "-"}</b><div class="muted">${h.TrxId || ""} • ${h.Amount || 0} • ${h.Status || ""}</div></div><span class="tag">${h.date || ""}</span></div>`).join("") || `<div class="muted">কোনো Activity Log নেই</div>`}
+          ${userHist.map(h => `<div class="subbox u-light-subbox"><div><b>${esc(h.Hold || "-")}</b><div class="muted">${esc(h.TrxId || "")} • ${esc(h.Amount || 0)} • ${esc(h.Status || "")}</div></div><span class="tag">${esc(h.date || "")}</span></div>`).join("") || `<div class="muted">কোনো Activity Log নেই</div>`}
         </div>
       </div>
     `;
+
+    const listLookup = {
+      followers: { title: "Followers List", items: followersList },
+      following: { title: "Following List", items: followingList },
+      friends: { title: "Friends List", items: friendsList },
+      likes: { title: "Likes / Likers List", items: likersList }
+    };
+
+    inspEl.querySelectorAll("[data-open-list]").forEach((btn) => {
+      btn.onclick = () => {
+        const cfg = listLookup[btn.dataset.openList];
+        if (cfg) openPeopleListModal(cfg.title, cfg.items);
+      };
+    });
 
     if (countdownTimer) clearInterval(countdownTimer);
     countdownTimer = setInterval(() => {
