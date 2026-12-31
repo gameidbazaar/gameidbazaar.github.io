@@ -46,13 +46,16 @@ function getWithdrawPerm(key) {
   if (p && typeof p === "object") {
     return { view: !!p.view, edit: !!p.view && !!p.edit };
   }
-  return { view: true, edit: true };
+  return { view: false, edit: false };
+}
+
+function canViewAll() {
+  return ctx.role === "owner" || getWithdrawPerm("withdraw_all").view;
 }
 
 function canViewStatus(status) {
-  if (ctx.role === "owner") return true;
-  if (getWithdrawPerm("withdraw_all").view) return true;
-  const s = String(status || "");
+  if (ctx.role === "owner" || canViewAll()) return true;
+  const s = String(status || "Pending...");
   if (s === "Pending...") return getWithdrawPerm("withdraw_pending").view;
   if (s === "Processing...") return getWithdrawPerm("withdraw_processing").view;
   if (s === "Complete") return getWithdrawPerm("withdraw_complete").view;
@@ -103,8 +106,9 @@ function ensureWithdrawStyles() {
       background: var(--card); border: 1px solid var(--line); border-left: 4px solid #0284c7;
       border-radius: 14px; padding: 10px 14px;
     }
-    .wd-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+    .wd-list { display: flex; flex-direction: column; gap: 12px; }
     .wd-card {
+      width: 100%;
       background: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 14px;
       box-shadow: 0 6px 18px rgba(15, 23, 42, 0.05); transition: .18s ease;
       display: flex; flex-direction: column;
@@ -178,18 +182,23 @@ export async function initWithdraw() {
   if (!box) return;
 
   const allowedFilters = STATUS_FILTERS.filter((f) => {
-    if (f === "All") return ctx.role === "owner" || getWithdrawPerm("withdraw_all").view || STATUS_FILTERS.slice(1).some((s) => canViewStatus(s));
+    if (f === "All") return canViewAll();
     return canViewStatus(f);
   });
 
-  let activeFilter = allowedFilters[0] || "All";
+  if (!allowedFilters.length) {
+    box.innerHTML = `<div class="msg">আপনার এই সেকশন দেখার অনুমতি নেই।</div>`;
+    return;
+  }
+
+  let activeFilter = allowedFilters[0];
   let queryText = "";
 
   async function render() {
     const raw = (await safeGet(OUT_NODE)) || {};
+    // পুরাতন উপরে, নতুন নিচে (FIFO queue)
     const allRows = Object.entries(raw)
       .map(([k, v]) => ({ key: k, ...(v && typeof v === "object" ? v : {}) }))
-      .reverse()
       .filter((item) => canViewStatus(item.Status || "Pending..."));
 
     const filtered = allRows.filter((item) => {
@@ -228,7 +237,7 @@ export async function initWithdraw() {
             <div class="wd-bar" style="height:16px;background:#0284c7;"></div>
             <b style="font-size:13px;">Payout Requests &amp; History</b>
           </div>
-          <span class="tag" style="color:#b45309;border-color:#fde68a;background:#fffbeb;">LIVE QUEUE</span>
+          <span class="tag" style="color:#b45309;border-color:#fde68a;background:#fffbeb;">OLDEST → NEWEST</span>
         </div>
 
         <div class="wd-list">
@@ -318,7 +327,6 @@ export async function initWithdraw() {
       btn.onclick = () => copyText(btn.dataset.copyUid, "UID কপি হয়েছে");
     });
 
-    // Pending -> Processing
     box.querySelectorAll("[data-wd-proc]").forEach((btn) => {
       btn.onclick = async () => {
         const key = btn.dataset.wdProc;
@@ -337,7 +345,6 @@ export async function initWithdraw() {
       };
     });
 
-    // Processing -> Complete
     box.querySelectorAll("[data-wd-done]").forEach((btn) => {
       btn.onclick = async () => {
         const key = btn.dataset.wdDone;
@@ -371,7 +378,6 @@ export async function initWithdraw() {
       };
     });
 
-    // Processing -> Cancel & Refund
     box.querySelectorAll("[data-wd-cancel]").forEach((btn) => {
       btn.onclick = async () => {
         const key = btn.dataset.wdCancel;
