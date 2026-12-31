@@ -57,7 +57,7 @@ function ensureUiShell() {
     backdrop.className = "u-modal-backdrop hidden";
     backdrop.innerHTML = `
       <div class="u-modal-sheet" role="dialog" aria-modal="true">
-        <div id="inspector" class="u-modal-body"></div>
+        <div id="uModalInspector" class="u-modal-body"></div>
       </div>
     `;
     document.body.appendChild(backdrop);
@@ -165,7 +165,7 @@ function closeModal() {
     countdownTimer = null;
   }
   const backdrop = document.getElementById("userModalBackdrop");
-  const inspEl = document.getElementById("inspector");
+  const inspEl = document.getElementById("uModalInspector");
   backdrop?.classList.add("hidden");
   inspEl?.classList.add("hidden");
   document.body.classList.remove("u-modal-open");
@@ -235,7 +235,7 @@ export async function initUsers() {
   ensureUiShell();
   planBuy = (await safeGet(`${PLAN_NODE}/buy`)) || {};
   const listEl = document.getElementById("userListBox");
-  const inspEl = document.getElementById("inspector");
+  const inspEl = document.getElementById("uModalInspector");
   const backdrop = document.getElementById("userModalBackdrop");
   const sEmail = document.getElementById("searchEmail");
   const sUid = document.getElementById("searchUid");
