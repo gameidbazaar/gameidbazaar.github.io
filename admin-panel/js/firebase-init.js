@@ -60,6 +60,7 @@ export const ctx = {
   fieldPerms: {},
   switchPerms: {},
   planPerms: {},
+  postPerms: {},
   withdrawPerms: {},
   addMoneyPerms: {},
   users: {}
@@ -149,6 +150,7 @@ function resetCtx() {
   ctx.fieldPerms = {};
   ctx.switchPerms = {};
   ctx.planPerms = {};
+  ctx.postPerms = {};
   ctx.withdrawPerms = {};
   ctx.addMoneyPerms = {};
   ctx.users = {};
@@ -289,6 +291,9 @@ if (auth) {
       ctx.fieldPerms = fieldPerms || {};
       ctx.switchPerms = switchPerms || {};
       ctx.planPerms = mergedPlans;
+      ctx.postPerms = Object.fromEntries(
+        Object.entries(mergedPlans).filter(([k]) => k.startsWith("posts_"))
+      );
       ctx.withdrawPerms = Object.fromEntries(
         Object.entries(mergedPlans).filter(([k]) => k.startsWith("withdraw_"))
       );
