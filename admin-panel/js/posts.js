@@ -1,6 +1,14 @@
 import { OWNER_UID, auth, safeGet, dbUpdate, dbRemove, logAdminAction } from "./firebase-init.js";
 
-const DEFAULT_AVATAR = "./assets/profile_user.png";
+const DEFAULT_AVATAR =
+  "data:image/svg+xml;utf8," +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+      <rect width="100" height="100" rx="50" fill="#e2e8f0"/>
+      <circle cx="50" cy="38" r="18" fill="#94a3b8"/>
+      <path d="M18 86c4-19 18-29 32-29s28 10 32 29" fill="#94a3b8"/>
+    </svg>`
+  );
 
 function esc(s) {
   return String(s ?? "")
@@ -16,6 +24,22 @@ function formatCompact(num) {
   if (n >= 1e6) return (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M";
   if (n >= 1e3) return (n / 1e3).toFixed(1).replace(/\.0$/, "") + "K";
   return String(Math.floor(n));
+}
+
+function formatTime(val) {
+  if (!val) return "";
+  const num = Number(val);
+  if (!Number.isFinite(num) || num <= 0) return "";
+  try {
+    return new Date(num).toLocaleString("bn-BD", {
+      day: "numeric",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit"
+    });
+  } catch (_) {
+    return new Date(num).toLocaleString();
+  }
 }
 
 function isApprovedStatus(val) {
@@ -38,12 +62,12 @@ function resolveBadgeUrl(badgeCode, badgeAssets) {
 function resolveUserInfo(uid, usersMap, fallbackName = "User", fallbackAvatar = DEFAULT_AVATAR) {
   const cleanUid = String(uid || "").trim();
   const u = usersMap[cleanUid] || {};
-  const name = (
+  const name =
     `${u["First Name"] || u["Frist Name"] || ""} ${u["Last Name"] || ""}`.trim() ||
     fallbackName ||
-    "User"
-  );
-  const avatar = String(u["Profile"] || "").trim() || fallbackAvatar || DEFAULT_AVATAR;
+    "User";
+  const rawAv = String(u["Profile"] || "").trim();
+  const avatar = rawAv && rawAv !== "null" && rawAv !== "false" ? rawAv : fallbackAvatar || DEFAULT_AVATAR;
   const rawBadge = u["Verified Badge"] || u["verified_badge"] || u["badge"] || u["Badge"] || "";
   return { uid: cleanUid, name, avatar, rawBadge };
 }
@@ -52,21 +76,26 @@ function getEngagementMeta(views, likes, comments) {
   const v = Math.max(0, Number(views) || 0);
   const totalEng = Math.max(0, Number(likes) || 0) + Math.max(0, Number(comments) || 0);
   if (v === 0 && totalEng === 0) {
-    return { pct: 6, label: "নতুন পোস্ট", tone: "neutral" };
+    return { pct: 8, label: "নতুন পোস্ট", tone: "neutral" };
   }
   const base = Math.max(v, 1);
   const ratio = (totalEng / base) * 100;
-  const pct = Math.min(100, Math.max(12, Math.round(ratio * 2.2 + Math.min(v / 50, 35))));
+  const pct = Math.min(100, Math.max(14, Math.round(ratio * 2.2 + Math.min(v / 50, 35))));
   if (ratio >= 15 || v >= 500) return { pct, label: "উচ্চ বৃদ্ধি (+)", tone: "high" };
   if (ratio >= 5 || v >= 100) return { pct, label: "স্থিতিশীল (+)", tone: "mid" };
   return { pct, label: "ধীর গতি", tone: "low" };
 }
 
-function extractUidList(node) {
+function extractUserEntries(node) {
   if (!node || typeof node !== "object") return [];
   return Object.entries(node)
     .filter(([k, v]) => k && v !== false && v !== null && String(v).toLowerCase() !== "false")
-    .map(([k]) => String(k).trim());
+    .map(([k, v]) => {
+      let ts = 0;
+      if (typeof v === "number") ts = v;
+      else if (v && typeof v === "object") ts = Number(v.timestamp || v.time || v.at || 0) || 0;
+      return { uid: String(k).trim(), timestamp: ts };
+    });
 }
 
 function extractCommentsList(postObj, legacyNode) {
@@ -85,7 +114,7 @@ function extractCommentsList(postObj, legacyNode) {
       }
     });
   }
-  return Object.values(merged).sort((a, b) => (Number(a.timestamp || 0) - Number(b.timestamp || 0)));
+  return Object.values(merged).sort((a, b) => Number(a.timestamp || 0) - Number(b.timestamp || 0));
 }
 
 function showToast(message, type = "success") {
@@ -138,83 +167,103 @@ function openConfirmModal({ title, message, confirmText = "নিশ্চিত
 }
 
 function injectPostStyles() {
-  if (document.getElementById("admin-post-styles")) return;
+  const existing = document.getElementById("admin-post-styles");
+  if (existing) existing.remove();
   const style = document.createElement("style");
   style.id = "admin-post-styles";
   style.textContent = `
     .ap-filter-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
     .ap-tab {
+      width: auto !important; flex: 0 0 auto !important;
       padding: 8px 16px; border-radius: 999px; border: 1px solid #cbd5e1;
-      background: #f8fafc; color: #334155; font-size: 13px; font-weight: 700; cursor: pointer;
+      background: #f8fafc; color: #334155; font-size: 13px; font-weight: 700;
+      cursor: pointer; white-space: nowrap;
     }
     .ap-tab.active { background: #0f172a; border-color: #0f172a; color: #fff; }
     .ap-grid {
-      display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 18px;
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(335px, 1fr)); gap: 18px;
     }
     .ap-card {
       background: #fff; border: 1px solid #e2e8f0; border-radius: 18px; overflow: hidden;
-      box-shadow: 0 8px 24px rgba(15,23,42,0.06); color: #0f172a; display: flex; flex-direction: column;
+      box-shadow: 0 10px 28px rgba(15,23,42,0.07); color: #0f172a; display: flex; flex-direction: column;
     }
     .ap-header { padding: 12px 14px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid #f1f5f9; }
-    .ap-avatar { width: 42px; height: 42px; border-radius: 999px; object-fit: cover; border: 2px solid #0284c7; background: #f8fafc; flex-shrink: 0; }
+    .ap-avatar { width: 42px; height: 42px; border-radius: 999px; object-fit: cover; border: 2px solid #0284c7; background: #e2e8f0; flex-shrink: 0; }
     .ap-meta { flex: 1; min-width: 0; }
-    .ap-name-row { display: flex; align-items: center; gap: 5px; font-size: 14px; font-weight: 700; color: #0f172a; flex-wrap: wrap; }
-    .ap-badge-img { width: 16px; height: 16px; object-fit: contain; border-radius: 999px; }
+    .ap-name-row { display: flex; align-items: center; gap: 5px; font-size: 14px; font-weight: 800; color: #0f172a; flex-wrap: wrap; }
+    .ap-badge-img { width: 16px; height: 16px; object-fit: contain; border-radius: 999px; flex-shrink: 0; }
     .ap-date { font-size: 11.5px; color: #64748b; margin-top: 2px; }
     .ap-banner-wrap { width: 100%; background: #0f172a; display: flex; justify-content: center; overflow: hidden; }
     .ap-banner { width: 100%; aspect-ratio: 16 / 9; max-height: 205px; object-fit: contain; display: block; }
     .ap-video-wrap { padding: 10px 14px 2px; }
     .ap-video-btn {
-      width: 100%; height: 36px; border: none; border-radius: 999px;
+      width: 100% !important; height: 36px; border: none; border-radius: 999px;
       background: linear-gradient(90deg, #2563eb, #7c3aed, #db2777);
       color: #fff; font-size: 13px; font-weight: 700; cursor: pointer;
     }
-    .ap-title { padding: 10px 14px; text-align: center; font-size: 15px; font-weight: 800; border-bottom: 1px solid #f1f5f9; }
-    .ap-info-grid { padding: 10px 14px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
-    .ap-info-cell { background: #f8fafc; border: 1px solid #f1f5f9; border-radius: 12px; padding: 8px 10px; }
-    .ap-label { font-size: 11px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: .3px; }
-    .ap-val { font-size: 13.5px; font-weight: 700; color: #0f172a; margin-top: 3px; word-break: break-word; }
-    .ap-price { font-size: 15.5px; font-weight: 800; color: #059669; }
-    .ap-price-old { font-size: 11.5px; color: #94a3b8; text-decoration: line-through; margin-left: 5px; }
-    .ap-level { font-size: 13.5px; font-weight: 800; color: #dc2626; }
-    .ap-copy-line { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 3px; }
-    .ap-copy-btn {
-      border: 1px solid #cbd5e1; background: #fff; color: #334155;
-      border-radius: 7px; padding: 2px 7px; font-size: 11px; font-weight: 700; cursor: pointer; flex-shrink: 0;
+    .ap-title { padding: 10px 14px; text-align: center; font-size: 15px; font-weight: 800; border-bottom: 1px solid #f1f5f9; line-height: 1.4; }
+    .ap-info-grid { padding: 12px 14px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .ap-info-cell { background: #f8fafc; border: 1px solid #eef2f6; border-radius: 12px; padding: 9px 10px; min-width: 0; }
+    .ap-label { font-size: 10.5px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: .3px; }
+    .ap-val { font-size: 13px; font-weight: 700; color: #0f172a; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ap-price { font-size: 15px; font-weight: 800; color: #059669; }
+    .ap-price-old { font-size: 11px; color: #94a3b8; text-decoration: line-through; margin-left: 5px; }
+    .ap-level { font-size: 13px; font-weight: 800; color: #dc2626; }
+
+    .ap-copy-line {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 6px; margin-top: 3px; min-width: 0;
     }
-    .ap-copy-btn:hover { background: #e2e8f0; }
+    .ap-copy-val {
+      font-size: 12.5px; font-weight: 800; color: #0f172a;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0;
+    }
+    .ap-copy-btn {
+      width: auto !important; min-width: auto !important; flex: 0 0 auto !important;
+      height: auto !important; margin: 0 !important;
+      border: 1px solid #cbd5e1; background: #fff; color: #0284c7;
+      border-radius: 7px; padding: 3px 8px; font-size: 11px; font-weight: 700;
+      cursor: pointer; white-space: nowrap; line-height: 1.2;
+    }
+    .ap-copy-btn:hover { background: #e0f2fe; border-color: #7dd3fc; }
 
     .ap-analytics {
-      margin: 0 14px 12px; padding: 11px 12px; border-radius: 14px;
-      background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%); border: 1px solid #e2e8f0;
+      margin: 0 14px 12px; padding: 12px; border-radius: 14px;
+      background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
+      border: 1px solid #e2e8f0;
     }
     .ap-analytics-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
     .ap-analytics-title { font-size: 12px; font-weight: 800; color: #0f172a; }
-    .ap-trend-pill { font-size: 11px; font-weight: 700; padding: 2px 9px; border-radius: 999px; }
+    .ap-trend-pill { font-size: 11px; font-weight: 700; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
     .ap-trend-high { background: #dcfce7; color: #15803d; }
     .ap-trend-mid { background: #dbeafe; color: #1d4ed8; }
     .ap-trend-low { background: #fef3c7; color: #b45309; }
     .ap-trend-neutral { background: #e2e8f0; color: #475569; }
-    .ap-bar-track { height: 7px; background: #e2e8f0; border-radius: 999px; overflow: hidden; margin-bottom: 10px; }
+    .ap-bar-track { height: 6px; background: #e2e8f0; border-radius: 999px; overflow: hidden; margin-bottom: 10px; }
     .ap-bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #0284c7, #10b981); }
 
     .ap-eng-list { display: flex; flex-direction: column; gap: 7px; }
     .ap-eng-row {
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 7px 9px;
+      background: #fff; border: 1px solid #e2e8f0; border-radius: 11px; padding: 8px 10px;
     }
-    .ap-eng-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
-    .ap-eng-stat { font-size: 12px; font-weight: 800; color: #0f172a; white-space: nowrap; }
-    .ap-avatar-stack { display: flex; align-items: center; }
+    .ap-eng-left { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+    .ap-eng-meta { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+    .ap-eng-stat { font-size: 12.5px; font-weight: 800; color: #0f172a; white-space: nowrap; }
+    .ap-eng-sub { font-size: 10.5px; color: #64748b; white-space: nowrap; }
+    .ap-avatar-stack { display: flex; align-items: center; flex-shrink: 0; }
     .ap-mini-av {
-      width: 22px; height: 22px; border-radius: 999px; object-fit: cover;
-      border: 1.5px solid #fff; margin-left: -6px; background: #e2e8f0;
+      width: 24px; height: 24px; border-radius: 999px; object-fit: cover;
+      border: 2px solid #fff; margin-left: -7px; background: #e2e8f0;
+      box-shadow: 0 1px 3px rgba(15,23,42,0.12);
     }
     .ap-mini-av:first-child { margin-left: 0; }
     .ap-view-link {
-      border: 1px solid #cbd5e1; background: #f8fafc; color: #0284c7;
-      font-size: 11px; font-weight: 800; padding: 3px 9px; border-radius: 999px;
-      cursor: pointer; white-space: nowrap; flex-shrink: 0;
+      width: auto !important; min-width: auto !important; flex: 0 0 auto !important;
+      height: auto !important; margin: 0 !important;
+      border: 1px solid #bae6fd; background: #f0f9ff; color: #0284c7;
+      font-size: 11px; font-weight: 800; padding: 5px 10px; border-radius: 999px;
+      cursor: pointer; white-space: nowrap; line-height: 1.2;
     }
     .ap-view-link:hover { background: #e0f2fe; border-color: #7dd3fc; }
 
@@ -225,10 +274,10 @@ function injectPostStyles() {
     .ap-pill-ok { background: #059669; color: #fff; font-size: 11.5px; font-weight: 700; padding: 3px 11px; border-radius: 999px; }
     .ap-pill-pending { background: #d97706; color: #fff; font-size: 11.5px; font-weight: 700; padding: 3px 11px; border-radius: 999px; }
 
-    .ap-actions { padding: 11px 14px 14px; display: flex; gap: 7px; flex-wrap: wrap; margin-top: auto; }
+    .ap-actions { padding: 11px 14px 14px; display: flex; gap: 7px; flex-wrap: nowrap; margin-top: auto; }
     .ap-btn {
-      flex: 1; min-width: 72px; height: 36px; border: none; border-radius: 10px;
-      font-size: 12px; font-weight: 700; cursor: pointer; color: #fff;
+      flex: 1; width: auto !important; min-width: 0; height: 36px; border: none; border-radius: 10px;
+      font-size: 12px; font-weight: 700; cursor: pointer; color: #fff; white-space: nowrap; padding: 0 10px;
     }
     .ap-btn-approve { background: #059669; }
     .ap-btn-pending { background: #d97706; }
@@ -251,7 +300,8 @@ function injectPostStyles() {
     }
     .ap-modal-head h4 { margin: 0; font-size: 16px; font-weight: 800; }
     .ap-modal-x {
-      width: 32px; height: 32px; border-radius: 999px; border: 1px solid #e2e8f0;
+      width: 32px !important; height: 32px !important; flex: 0 0 32px !important;
+      padding: 0 !important; border-radius: 999px; border: 1px solid #e2e8f0;
       background: #f8fafc; color: #0f172a; font-weight: 700; cursor: pointer;
     }
     .ap-modal-body { padding: 16px 18px; overflow-y: auto; }
@@ -271,13 +321,13 @@ function injectPostStyles() {
     .ap-hist-item { font-size: 12px; color: #475569; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 10px; margin-bottom: 6px; }
 
     .ap-user-row {
-      display: flex; align-items: center; gap: 10px; padding: 10px;
+      display: flex; align-items: center; gap: 10px; padding: 10px 12px;
       background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; margin-bottom: 8px;
     }
-    .ap-user-av { width: 40px; height: 40px; border-radius: 999px; object-fit: cover; border: 1.5px solid #cbd5e1; flex-shrink: 0; }
+    .ap-user-av { width: 42px; height: 42px; border-radius: 999px; object-fit: cover; border: 2px solid #cbd5e1; flex-shrink: 0; background: #e2e8f0; }
     .ap-user-info { flex: 1; min-width: 0; }
-    .ap-user-name { font-size: 13.5px; font-weight: 700; color: #0f172a; display: flex; align-items: center; gap: 5px; }
-    .ap-user-uid { font-size: 11.5px; color: #64748b; word-break: break-all; margin-top: 2px; }
+    .ap-user-name { font-size: 13.5px; font-weight: 800; color: #0f172a; display: flex; align-items: center; gap: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ap-user-time { font-size: 11px; color: #64748b; margin-top: 2px; }
 
     .ap-cmt-item {
       background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 10px 12px; margin-bottom: 9px;
@@ -287,6 +337,7 @@ function injectPostStyles() {
     .ap-cmt-text { font-size: 13px; color: #1e293b; line-height: 1.45; margin-bottom: 7px; }
     .ap-cmt-acts { display: flex; gap: 8px; }
     .ap-mini-btn {
+      width: auto !important; flex: 0 0 auto !important;
       border: none; border-radius: 7px; padding: 4px 10px; font-size: 11.5px; font-weight: 700; cursor: pointer; color: #fff;
     }
 
@@ -353,20 +404,21 @@ async function getCurrentPostPerms() {
   };
 }
 
-function openUsersListPopup(title, uids, usersMap, badgeAssets) {
-  const list = Array.isArray(uids) ? uids : [];
+function openUsersListPopup(title, entries, usersMap, badgeAssets) {
+  const list = Array.isArray(entries) ? entries : [];
   const backdrop = document.createElement("div");
   backdrop.className = "ap-modal-backdrop";
   backdrop.innerHTML = `
-    <div class="ap-modal-card" style="max-width:480px;">
+    <div class="ap-modal-card" style="max-width:460px;">
       <div class="ap-modal-head">
         <h4>${esc(title)} (${list.length})</h4>
         <button type="button" class="ap-modal-x" data-close="1">✕</button>
       </div>
       <div class="ap-modal-body">
-        ${list.length ? list.map((uId) => {
-          const info = resolveUserInfo(uId, usersMap);
+        ${list.length ? list.map((item) => {
+          const info = resolveUserInfo(item.uid, usersMap);
           const badgeUrl = resolveBadgeUrl(info.rawBadge, badgeAssets);
+          const timeText = formatTime(item.timestamp);
           return `
             <div class="ap-user-row">
               <img class="ap-user-av" src="${esc(info.avatar)}" onerror="this.onerror=null;this.src='${DEFAULT_AVATAR}'" alt="" />
@@ -375,7 +427,7 @@ function openUsersListPopup(title, uids, usersMap, badgeAssets) {
                   <span>${esc(info.name)}</span>
                   ${badgeUrl ? `<img class="ap-badge-img" src="${esc(badgeUrl)}" alt="" />` : ""}
                 </div>
-                <div class="ap-user-uid">UID: ${esc(info.uid)}</div>
+                ${timeText ? `<div class="ap-user-time">🕒 ${esc(timeText)}</div>` : ""}
               </div>
               <button type="button" class="ap-copy-btn" data-copy-uid="${esc(info.uid)}">কপি</button>
             </div>
@@ -383,7 +435,7 @@ function openUsersListPopup(title, uids, usersMap, badgeAssets) {
         }).join("") : `<p class="ap-confirm-text" style="text-align:center;">কোনো তথ্য পাওয়া যায় নি।</p>`}
       </div>
       <div class="ap-modal-foot">
-        <button type="button" class="ap-btn ap-btn-muted" data-close="1">বন্ধ করুন</button>
+        <button type="button" class="ap-btn ap-btn-muted" data-close="1" style="flex:0 0 auto;padding:0 18px;">বন্ধ করুন</button>
       </div>
     </div>
   `;
@@ -412,18 +464,20 @@ function openCommentsPopup(postId, commentsList, usersMap, badgeAssets, onUpdate
             const info = resolveUserInfo(c.uid, usersMap, c.userName, c.userAvatar);
             const badgeUrl = resolveBadgeUrl(c.userBadge || info.rawBadge, badgeAssets);
             const isReply = Boolean(String(c.replyToName || "").trim());
+            const timeText = formatTime(c.timestamp);
             return `
               <div class="ap-cmt-item ${isReply ? "reply" : ""}" data-cid="${esc(c.id)}">
                 <div class="ap-cmt-head">
-                  <img class="ap-user-av" style="width:30px;height:30px;" src="${esc(info.avatar)}" onerror="this.onerror=null;this.src='${DEFAULT_AVATAR}'" alt="" />
+                  <img class="ap-user-av" style="width:32px;height:32px;" src="${esc(info.avatar)}" onerror="this.onerror=null;this.src='${DEFAULT_AVATAR}'" alt="" />
                   <div style="flex:1;min-width:0;">
                     <div class="ap-user-name" style="font-size:12.5px;">
                       <span>${esc(info.name)}</span>
                       ${badgeUrl ? `<img class="ap-badge-img" src="${esc(badgeUrl)}" alt="" />` : ""}
                       ${c.edited ? `<span style="font-size:10px;color:#64748b;">• সম্পাদিত</span>` : ""}
                     </div>
-                    <div style="font-size:10.5px;color:#64748b;">UID: ${esc(info.uid || "-")}</div>
+                    ${timeText ? `<div class="ap-user-time">🕒 ${esc(timeText)}</div>` : ""}
                   </div>
+                  <button type="button" class="ap-copy-btn" data-copy-uid="${esc(info.uid)}">কপি</button>
                 </div>
                 ${isReply ? `<div style="font-size:11px;color:#7c3aed;font-weight:700;margin-bottom:3px;">↪ @${esc(c.replyToName)}-এর রিপ্লাই</div>` : ""}
                 <div class="ap-cmt-text" data-text-box="${esc(c.id)}">${esc(c.comment)}</div>
@@ -436,12 +490,15 @@ function openCommentsPopup(postId, commentsList, usersMap, badgeAssets, onUpdate
           }).join("") : `<p class="ap-confirm-text" style="text-align:center;">এই পোস্টে কোনো কমেন্ট নেই।</p>`}
         </div>
         <div class="ap-modal-foot">
-          <button type="button" class="ap-btn ap-btn-muted" data-close="1">বন্ধ করুন</button>
+          <button type="button" class="ap-btn ap-btn-muted" data-close="1" style="flex:0 0 auto;padding:0 18px;">বন্ধ করুন</button>
         </div>
       </div>
     `;
 
     backdrop.querySelectorAll("[data-close='1']").forEach((b) => { b.onclick = () => backdrop.remove(); });
+    backdrop.querySelectorAll("[data-copy-uid]").forEach((btn) => {
+      btn.onclick = () => copyText(btn.dataset.copyUid, btn);
+    });
 
     backdrop.querySelectorAll("[data-edit-cmt]").forEach((btn) => {
       btn.onclick = () => {
@@ -511,7 +568,6 @@ function openManagePopup(id, p, onSave) {
   const approved = isApprovedStatus(p?.Nxuri_Status ?? p?.status);
   const uidVal = String(p?.Uid || p?.uid || "").trim();
   const currentCat = String(p.Nxuri_Gm_Catagory || "ফ্রী ফায়ার").trim();
-  const currentRegion = String(p.Nxuri_Gm_region || "বাংলাদেশ").trim();
 
   const backdrop = document.createElement("div");
   backdrop.className = "ap-modal-backdrop";
@@ -585,15 +641,15 @@ function openManagePopup(id, p, onSave) {
         </div>
       </div>
       <div class="ap-modal-foot">
-        <button type="button" class="ap-btn ap-btn-muted" id="pmCancel">বাতিল</button>
-        <button type="button" class="ap-btn ap-btn-approve" id="pmSave">পরিবর্তন সেভ করুন</button>
+        <button type="button" class="ap-btn ap-btn-muted" id="pmCancel" style="flex:0 0 auto;padding:0 16px;">বাতিল</button>
+        <button type="button" class="ap-btn ap-btn-approve" id="pmSave" style="flex:0 0 auto;padding:0 18px;">পরিবর্তন সেভ করুন</button>
       </div>
     </div>
   `;
 
   backdrop.querySelector("#pmStatus").value = approved ? "true" : "Pending";
   backdrop.querySelector("#pmCat").value = currentCat === "পাবজি" ? "পাবজি" : "ফ্রী ফায়ার";
-  backdrop.querySelector("#pmRegion").value = currentRegion === "বাংলাদেশ" ? "বাংলাদেশ" : "বাংলাদেশ";
+  backdrop.querySelector("#pmRegion").value = "বাংলাদেশ";
 
   const close = () => backdrop.remove();
   backdrop.querySelector("#pmCloseX").onclick = close;
@@ -637,7 +693,9 @@ function openManagePopup(id, p, onSave) {
 
 function renderMiniAvatars(uids, usersMap) {
   const lastThree = (Array.isArray(uids) ? uids : []).slice(-3).reverse();
-  if (!lastThree.length) return "";
+  if (!lastThree.length) {
+    return `<span class="ap-avatar-stack"><img class="ap-mini-av" src="${DEFAULT_AVATAR}" alt="" /></span>`;
+  }
   return `
     <span class="ap-avatar-stack">
       ${lastThree.map((uId) => {
@@ -725,9 +783,12 @@ export async function initPosts() {
     const rawDisc = Math.max(0, Math.min(rawPrice, Number(p?.Nxuri_Discount || 0) || 0));
     const finalPrice = Math.max(0, Math.floor(rawPrice - rawDisc));
 
-    const likeUids = extractUidList(likesAll[id]);
-    const viewUids = extractUidList(viewsAll[id]?.users);
+    const likeEntries = extractUserEntries(likesAll[id]);
+    const viewEntries = extractUserEntries(viewsAll[id]?.users);
     const commentsList = extractCommentsList(p, legacyCommentsAll[id]);
+
+    const likeUids = likeEntries.map((x) => x.uid);
+    const viewUids = viewEntries.map((x) => x.uid);
     const commentUids = commentsList.map((c) => c.uid).filter(Boolean);
 
     const viewCount = Math.max(Number(p?.view || 0) || 0, viewUids.length);
@@ -780,8 +841,8 @@ export async function initPosts() {
           <div class="ap-info-cell">
             <div class="ap-label">আইডি কোড (UID)</div>
             <div class="ap-copy-line">
-              <span class="ap-val" style="color:#0284c7;margin-top:0;">${esc(gmUid || "-")}</span>
-              ${gmUid ? `<button type="button" class="ap-copy-btn" data-copy="${esc(gmUid)}">📋</button>` : ""}
+              <span class="ap-copy-val" style="color:#0284c7;">${esc(gmUid || "-")}</span>
+              ${gmUid ? `<button type="button" class="ap-copy-btn" data-copy="${esc(gmUid)}">কপি</button>` : ""}
             </div>
           </div>
           <div class="ap-info-cell">
@@ -791,8 +852,8 @@ export async function initPosts() {
           <div class="ap-info-cell">
             <div class="ap-label">ফোন নাম্বার</div>
             <div class="ap-copy-line">
-              <span class="ap-val" style="margin-top:0;">${esc(phone || "-")}</span>
-              ${phone ? `<button type="button" class="ap-copy-btn" data-copy="${esc(phone)}">📋</button>` : ""}
+              <span class="ap-copy-val">${esc(phone || "-")}</span>
+              ${phone ? `<button type="button" class="ap-copy-btn" data-copy="${esc(phone)}">কপি</button>` : ""}
             </div>
           </div>
         </div>
@@ -810,23 +871,34 @@ export async function initPosts() {
             <div class="ap-eng-row">
               <div class="ap-eng-left">
                 ${renderMiniAvatars(viewUids, users)}
-                <span class="ap-eng-stat">👁️ ${formatCompact(viewCount)} ভিউ</span>
+                <div class="ap-eng-meta">
+                  <span class="ap-eng-stat">👁️ ${formatCompact(viewCount)} টি ভিউ</span>
+                  <span class="ap-eng-sub">${viewUids.length ? `মোট ${viewUids.length} জন দেখেছেন` : "এখনো কেউ দেখেনি"}</span>
+                </div>
               </div>
-              <button type="button" class="ap-view-link" data-open-views="${esc(id)}">ভিউ →</button>
+              <button type="button" class="ap-view-link" data-open-views="${esc(id)}">আরও দেখুন →</button>
             </div>
+
             <div class="ap-eng-row">
               <div class="ap-eng-left">
                 ${renderMiniAvatars(likeUids, users)}
-                <span class="ap-eng-stat">❤️ ${formatCompact(likeCount)} লাইক</span>
+                <div class="ap-eng-meta">
+                  <span class="ap-eng-stat">❤️ ${formatCompact(likeCount)} টি লাইক</span>
+                  <span class="ap-eng-sub">${likeUids.length ? `মোট ${likeUids.length} জন লাইক দিয়েছেন` : "এখনো কোনো লাইক নেই"}</span>
+                </div>
               </div>
-              <button type="button" class="ap-view-link" data-open-likes="${esc(id)}">ভিউ →</button>
+              <button type="button" class="ap-view-link" data-open-likes="${esc(id)}">আরও দেখুন →</button>
             </div>
+
             <div class="ap-eng-row">
               <div class="ap-eng-left">
                 ${renderMiniAvatars(commentUids, users)}
-                <span class="ap-eng-stat">💬 ${formatCompact(cmtCount)} কমেন্ট</span>
+                <div class="ap-eng-meta">
+                  <span class="ap-eng-stat">💬 ${formatCompact(cmtCount)} টি কমেন্ট</span>
+                  <span class="ap-eng-sub">${cmtCount ? `মোট ${cmtCount} টি মতামত` : "এখনো কোনো কমেন্ট নেই"}</span>
+                </div>
               </div>
-              <button type="button" class="ap-view-link" data-open-cmts="${esc(id)}">ভিউ →</button>
+              <button type="button" class="ap-view-link" data-open-cmts="${esc(id)}">আরও দেখুন →</button>
             </div>
           </div>
         </div>
@@ -868,14 +940,14 @@ export async function initPosts() {
   box.querySelectorAll("[data-open-views]").forEach((btn) => {
     btn.onclick = () => {
       const id = btn.dataset.openViews;
-      openUsersListPopup("যারা এই পোস্ট দেখেছেন", extractUidList(viewsAll[id]?.users), users, badgeAssets);
+      openUsersListPopup("যারা এই পোস্ট দেখেছেন", extractUserEntries(viewsAll[id]?.users), users, badgeAssets);
     };
   });
 
   box.querySelectorAll("[data-open-likes]").forEach((btn) => {
     btn.onclick = () => {
       const id = btn.dataset.openLikes;
-      openUsersListPopup("যারা লাইক করেছেন", extractUidList(likesAll[id]), users, badgeAssets);
+      openUsersListPopup("যারা লাইক করেছেন", extractUserEntries(likesAll[id]), users, badgeAssets);
     };
   });
 
