@@ -2,7 +2,7 @@ import { ctx, canMod, safeGet, USER_NODE } from "./firebase-init.js";
 
 const NODES = {
   withdraw: "user_money_out",
-  addmoney: "user_add_money",
+  addmoney: "user_money_ads",
   complaints: "user_complaints",
   posts: "user_posts",
   staff: "admin_roles"
