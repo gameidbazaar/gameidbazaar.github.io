@@ -1,7 +1,8 @@
-import { ctx, canView, canEdit, safeGet, dbUpdate, USER_NODE } from "./firebase-init.js";
+import { ctx, canView, canEdit, safeGet, dbUpdate, USER_NODE, auth, OWNER_UID, logAdminAction } from "./firebase-init.js";
 import { getDatabase, ref, push, update } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
 const HISTORY_NODE = "user_history";
+const ADMIN_HISTORY_NODE = "user_admin_history";
 const PLAN_NODE = "user_plan";
 const WITHDRAW_NODE = "user_money_out";
 
@@ -46,7 +47,6 @@ const BADGE_LABELS = {
   green: "Green Badge"
 };
 
-// তোমার Firebase Database (user_plan/buy) এর সঠিক Key ম্যাপিং
 const BADGE_PRICE_KEYS = {
   red: { weekly: "Rd Weekly Price", monthly: "Rd Monthly Price", yearly: "Rd Yearly Price" },
   blue: { weekly: "Bl Weekly Price", monthly: "Bl Monthly Price", yearly: "Bl Yearly Price" },
@@ -69,6 +69,245 @@ let activeUid = null;
 let planBuy = {};
 let searchMode = "email";
 let countdownTimer = null;
+
+function esc(s) {
+  return String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function formatCompact(num) {
+  const n = Math.max(0, Number(num) || 0);
+  if (n >= 1e9) return (n / 1e9).toFixed(1).replace(/\.0$/, "") + "B";
+  if (n >= 1e6) return (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M";
+  if (n >= 1e3) return (n / 1e3).toFixed(1).replace(/\.0$/, "") + "K";
+  return String(Math.floor(n));
+}
+
+function formatHistoryDate(isoOrNum) {
+  if (!isoOrNum) return "";
+  const d = new Date(isoOrNum);
+  if (Number.isNaN(d.getTime())) return String(isoOrNum);
+  try {
+    return d.toLocaleString("bn-BD", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit"
+    });
+  } catch (_) {
+    return d.toLocaleString();
+  }
+}
+
+async function resolveActorInfo() {
+  const u = auth?.currentUser;
+  const uid = u?.uid || "";
+  const email = (u?.email || "").trim();
+  let profileName = "";
+
+  if (uid) {
+    try {
+      const prof = await safeGet(`admin_profiles/${uid}`);
+      profileName = String(prof?.name || "").trim();
+    } catch (_) {}
+  }
+
+  const fallbackFromEmail = email ? email.split("@")[0] : "";
+  const name =
+    profileName ||
+    String(u?.displayName || "").trim() ||
+    (uid === OWNER_UID || ctx.role === "owner" ? "Owner VIP" : fallbackFromEmail || "Admin");
+  const roleLabel = uid === OWNER_UID || ctx.role === "owner" ? "Owner" : "Staff";
+
+  return { uid, name, email: email || "ইমেইল নেই", roleLabel };
+}
+
+function injectUserPremiumStyles() {
+  const existing = document.getElementById("user-premium-styles");
+  if (existing) existing.remove();
+  const style = document.createElement("style");
+  style.id = "user-premium-styles";
+  style.textContent = `
+    .up-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+      gap: 14px;
+    }
+    .up-card {
+      background: #fff;
+      border: 1px solid #e2e8f0;
+      border-radius: 18px;
+      padding: 14px;
+      box-shadow: 0 10px 26px rgba(15, 23, 42, 0.06);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      cursor: pointer;
+      transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease;
+    }
+    .up-card:hover {
+      transform: translateY(-2px);
+      border-color: #7dd3fc;
+      box-shadow: 0 16px 34px rgba(15, 23, 42, 0.11);
+    }
+    .up-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .up-user-left {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      min-width: 0;
+      flex: 1;
+    }
+    .up-avatar {
+      width: 48px;
+      height: 48px;
+      border-radius: 999px;
+      object-fit: cover;
+      border: 2px solid #0284c7;
+      background: #e2e8f0;
+      flex-shrink: 0;
+    }
+    .up-name-line {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 14.5px;
+      font-weight: 800;
+      color: #0f172a;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .up-email {
+      font-size: 12px;
+      color: #64748b;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-top: 2px;
+    }
+    .up-head-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .up-copy-uid-btn {
+      width: auto !important;
+      height: auto !important;
+      margin: 0 !important;
+      padding: 5px 10px !important;
+      border-radius: 999px !important;
+      border: 1px solid #bae6fd !important;
+      background: #f0f9ff !important;
+      color: #0284c7 !important;
+      font-size: 11px !important;
+      font-weight: 800 !important;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .up-copy-uid-btn:hover {
+      background: #e0f2fe !important;
+    }
+    .up-pill {
+      font-size: 11px;
+      font-weight: 800;
+      padding: 4px 10px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .up-pill-ok { background: #dcfce7; color: #15803d; }
+    .up-pill-bad { background: #fee2e2; color: #b91c1c; }
+    .up-stats-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+    .up-stat-box {
+      background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 8px 6px;
+      text-align: center;
+    }
+    .up-stat-num {
+      font-size: 14px;
+      font-weight: 800;
+      color: #0f172a;
+      line-height: 1.2;
+    }
+    .up-stat-lbl {
+      font-size: 10.5px;
+      font-weight: 700;
+      color: #64748b;
+      margin-top: 2px;
+    }
+    .up-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: #475569;
+      padding-top: 4px;
+      border-top: 1px solid #f1f5f9;
+    }
+    .up-bal {
+      font-weight: 800;
+      color: #059669;
+    }
+    .up-hist-item {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-left: 3px solid #0284c7;
+      border-radius: 12px;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+    }
+    .up-hist-item.approve { border-left-color: #059669; }
+    .up-hist-item.pending { border-left-color: #d97706; }
+    .up-hist-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .up-hist-actor { font-size: 12.5px; font-weight: 800; color: #0f172a; }
+    .up-hist-email { font-size: 11px; color: #64748b; font-weight: 600; }
+    .up-hist-badge {
+      font-size: 10.5px;
+      font-weight: 800;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #e0f2fe;
+      color: #0369a1;
+    }
+    .up-hist-badge.approve { background: #dcfce7; color: #15803d; }
+    .up-hist-badge.pending { background: #fef3c7; color: #b45309; }
+    .up-hist-summary { font-size: 12.5px; font-weight: 700; color: #1e293b; margin-top: 5px; line-height: 1.45; }
+    .up-hist-changes { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }
+    .up-hist-diff {
+      font-size: 11.5px;
+      color: #334155;
+      background: #fff;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 5px 8px;
+      line-height: 1.35;
+    }
+    .up-hist-time { font-size: 10.5px; color: #64748b; margin-top: 5px; }
+  `;
+  document.head.appendChild(style);
+}
 
 function ensureUiShell() {
   if (!document.getElementById("userModalBackdrop")) {
@@ -192,11 +431,7 @@ function closeModal() {
 }
 
 function badgeSvgDataUri(color) {
-  const palette = {
-    blue: "#0EA5E9",
-    green: "#10B981",
-    red: "#EF4444"
-  };
+  const palette = { blue: "#0EA5E9", green: "#10B981", red: "#EF4444" };
   const fill = palette[String(color || "").toLowerCase()];
   if (!fill) return "";
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20"><path fill="${fill}" d="M12 2l2.6 2.1 3.3-.4.8 3.2 2.9 1.7-1.1 3.1 1.1 3.1-2.9 1.7-.8 3.2-3.3-.4L12 22l-2.6-2.1-3.3.4-.8-3.2-2.9-1.7 1.1-3.1-1.1-3.1 2.9-1.7.8-3.2 3.3.4L12 2zm-1.1 13.4l5.2-5.2-1.4-1.4-3.8 3.8-1.7-1.7-1.4 1.4 3.1 3.1z"/></svg>`;
@@ -206,7 +441,7 @@ function badgeSvgDataUri(color) {
 function renderBadgeIcon(badgeVal, size = 20) {
   const uri = badgeSvgDataUri(badgeVal);
   if (!uri) return "";
-  return `<img src="${uri}" alt="${badgeVal} badge" style="width:${size}px;height:${size}px;vertical-align:middle;display:inline-block;" />`;
+  return `<img src="${uri}" alt="${esc(badgeVal)} badge" style="width:${size}px;height:${size}px;vertical-align:middle;display:inline-block;" />`;
 }
 
 function canSwitchEdit(key) {
@@ -251,6 +486,64 @@ async function pushHistory(uid, hold, trxId, amount, status) {
   });
 }
 
+async function pushAdminHistory(uid, { actionType, summary, changes = [], meta = {} }) {
+  const actor = await resolveActorInfo();
+  const db = getDatabase();
+  const k = push(ref(db, `${ADMIN_HISTORY_NODE}/${uid}`)).key;
+  const entry = {
+    key: k,
+    at: new Date().toISOString(),
+    timestamp: Date.now(),
+    actionType,
+    note: summary,
+    changes,
+    byUid: actor.uid,
+    byName: actor.name,
+    byEmail: actor.email,
+    byRole: actor.roleLabel
+  };
+  await update(ref(db, `${ADMIN_HISTORY_NODE}/${uid}/${k}`), entry);
+  await logAdminAction(`user_${actionType}`, uid, {
+    byName: actor.name,
+    byEmail: actor.email,
+    changes,
+    ...meta
+  });
+}
+
+function renderAdminHistoryList(items) {
+  if (!items.length) {
+    return `<div class="up-hist-item">কোনো অ্যাডমিন আপডেট হিস্টোরি নেই</div>`;
+  }
+  return items.slice(0, 15).map((h) => {
+    const toneClass = h.actionType === "approve" ? "approve" : h.actionType === "pending" ? "pending" : "";
+    const badgeText = h.actionType === "approve" ? "Approved" : h.actionType === "pending" ? "Pending" : "Updated";
+    const changes = Array.isArray(h.changes) ? h.changes : [];
+    return `
+      <div class="up-hist-item ${toneClass}">
+        <div class="up-hist-top">
+          <div>
+            <span class="up-hist-actor">${esc(h.byName || "Admin")}</span>
+            ${h.byEmail ? `<span class="up-hist-email"> • ${esc(h.byEmail)}</span>` : ""}
+          </div>
+          <span class="up-hist-badge ${toneClass}">${esc(badgeText)}</span>
+        </div>
+        <div class="up-hist-summary">${esc(h.note || "ইউজার আপডেট করা হয়েছে")}</div>
+        ${changes.length ? `
+          <div class="up-hist-changes">
+            ${changes.map((c) => `
+              <div class="up-hist-diff">
+                <b>${esc(c.label)}:</b> ${esc(c.from || "-")} → <b>${esc(c.to || "-")}</b>
+              </div>
+            `).join("")}
+          </div>
+        ` : ""}
+        <div class="up-hist-time">🕒 ${esc(formatHistoryDate(h.at || h.timestamp))}</div>
+      </div>
+    `;
+  }).join("");
+}
+
 async function ensurePlanPricesLoaded() {
   const latest = await safeGet(`${PLAN_NODE}/buy`);
   if (latest && typeof latest === "object") {
@@ -260,6 +553,7 @@ async function ensurePlanPricesLoaded() {
 
 export async function initUsers() {
   ensureUiShell();
+  injectUserPremiumStyles();
   await ensurePlanPricesLoaded();
 
   const listEl = document.getElementById("userListBox");
@@ -268,6 +562,30 @@ export async function initUsers() {
   const sEmail = document.getElementById("searchEmail");
   const sUid = document.getElementById("searchUid");
   const swapBtn = document.getElementById("swapBtn");
+
+  const [postsRaw, legacyCommentsRaw] = await Promise.all([
+    safeGet("Nxuri_Publish"),
+    safeGet("post_comments")
+  ]);
+  const postsMap = postsRaw || {};
+  const legacyCommentsMap = legacyCommentsRaw || {};
+
+  const userCommentCounts = {};
+  Object.values(legacyCommentsMap).forEach((postCmts) => {
+    if (!postCmts || typeof postCmts !== "object") return;
+    Object.values(postCmts).forEach((c) => {
+      const cuid = String(c?.uid || "").trim();
+      if (cuid) userCommentCounts[cuid] = (userCommentCounts[cuid] || 0) + 1;
+    });
+  });
+  Object.values(postsMap).forEach((p) => {
+    const cmts = p?.comments;
+    if (!cmts || typeof cmts !== "object") return;
+    Object.values(cmts).forEach((c) => {
+      const cuid = String(c?.uid || "").trim();
+      if (cuid) userCommentCounts[cuid] = (userCommentCounts[cuid] || 0) + 1;
+    });
+  });
 
   swapBtn.onclick = () => {
     searchMode = searchMode === "email" ? "uid" : "email";
@@ -285,23 +603,77 @@ export async function initUsers() {
       const target = searchMode === "email" ? String(u?.Email || "") : String(u?.Uid || uid);
       return target.toLowerCase().includes(q);
     });
-    listEl.innerHTML = entries.map(([uid, u]) => {
-      const susp = String(u?.Suspension) === "true";
-      const name = `${u?.["Frist Name"] || ""} ${u?.["Last Name"] || ""}`.trim() || uid;
-      const badgeHtml = renderBadgeIcon(u?.["Verified Badge"], 16);
-      return `<div class="subbox u-user-row" data-open-uid="${uid}">
-        <div class="row" style="gap:12px;">
-          <img src="${u.Profile || "../assets/profile_user.png"}" class="u-avatar-sm" alt="" />
-          <div>
-            <b>${name} ${badgeHtml}</b>
-            <div class="muted">${u?.Email || ""} • UID: ${uid}</div>
-          </div>
-        </div>
-        <span class="tag">${susp ? "Suspended" : "Active"}</span>
-      </div>`;
-    }).join("") || "<div class='msg'>কোনো ইউজার পাওয়া যায়নি।</div>";
 
-    listEl.querySelectorAll("[data-open-uid]").forEach(el => {
+    listEl.innerHTML = entries.length
+      ? `<div class="up-grid">${entries.map(([uid, u]) => {
+          const susp = String(u?.Suspension) === "true";
+          const name = `${u?.["Frist Name"] || ""} ${u?.["Last Name"] || ""}`.trim() || "User";
+          const badgeHtml = renderBadgeIcon(u?.["Verified Badge"], 17);
+          const followers = Number(u?.Followers || 0) || 0;
+          const following = Number(u?.Following || 0) || 0;
+          const likes = Math.max(Number(u?.Liked || 0) || 0, Number(u?.Like || 0) || 0);
+          const comments = userCommentCounts[uid] || Number(u?.Review || 0) || 0;
+          const balance = parseFee(u?.["Withraw Balance"]);
+
+          return `
+            <div class="up-card" data-open-uid="${esc(uid)}">
+              <div class="up-head">
+                <div class="up-user-left">
+                  <img src="${esc(u?.Profile || "../assets/profile_user.png")}" class="up-avatar" alt="" />
+                  <div style="min-width:0;">
+                    <div class="up-name-line">
+                      <span>${esc(name)}</span>
+                      ${badgeHtml}
+                    </div>
+                    <div class="up-email">${esc(u?.Email || "ইমেইল নেই")}</div>
+                  </div>
+                </div>
+                <div class="up-head-right">
+                  <button type="button" class="up-copy-uid-btn" data-copy-uid="${esc(uid)}">Copy UID</button>
+                  <span class="up-pill ${susp ? "up-pill-bad" : "up-pill-ok"}">${susp ? "Suspended" : "Active"}</span>
+                </div>
+              </div>
+
+              <div class="up-stats-grid">
+                <div class="up-stat-box">
+                  <div class="up-stat-num">${formatCompact(followers)}</div>
+                  <div class="up-stat-lbl">Followers</div>
+                </div>
+                <div class="up-stat-box">
+                  <div class="up-stat-num">${formatCompact(following)}</div>
+                  <div class="up-stat-lbl">Following</div>
+                </div>
+                <div class="up-stat-box">
+                  <div class="up-stat-num">${formatCompact(likes)}</div>
+                  <div class="up-stat-lbl">Likes</div>
+                </div>
+                <div class="up-stat-box">
+                  <div class="up-stat-num">${formatCompact(comments)}</div>
+                  <div class="up-stat-lbl">Comments</div>
+                </div>
+              </div>
+
+              <div class="up-foot">
+                <span>ব্যালেন্স: <span class="up-bal">৳${formatCompact(balance)}</span></span>
+                <span>বিস্তারিত →</span>
+              </div>
+            </div>
+          `;
+        }).join("")}</div>`
+      : "<div class='msg'>কোনো ইউজার পাওয়া যায়নি।</div>";
+
+    listEl.querySelectorAll("[data-copy-uid]").forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        navigator.clipboard?.writeText(btn.dataset.copyUid);
+        const prev = btn.textContent;
+        btn.textContent = "✓";
+        showToast("UID কপি হয়েছে", "success");
+        setTimeout(() => { btn.textContent = prev; }, 1200);
+      };
+    });
+
+    listEl.querySelectorAll("[data-open-uid]").forEach((el) => {
       el.onclick = () => openInspector(el.dataset.openUid);
     });
   }
@@ -342,9 +714,7 @@ export async function initUsers() {
       changed = true;
     }
 
-    if (changed) {
-      ctx.users[uid] = u;
-    }
+    if (changed) ctx.users[uid] = u;
   }
 
   async function openInspector(uid) {
@@ -354,13 +724,15 @@ export async function initUsers() {
     await autoExpireCheck(uid, u);
     await ensurePlanPricesLoaded();
 
-    const [allHistory, allWithdraw] = await Promise.all([
+    const [allHistory, allWithdraw, adminHistRaw] = await Promise.all([
       safeGet(HISTORY_NODE),
-      safeGet(WITHDRAW_NODE)
+      safeGet(WITHDRAW_NODE),
+      safeGet(`${ADMIN_HISTORY_NODE}/${uid}`)
     ]);
 
     const userHist = Object.values(allHistory || {}).filter(x => String(x?.Uid || x?.uid || "") === uid).reverse();
     const userWd = Object.values(allWithdraw || {}).filter(x => String(x?.Uid || x?.uid || "") === uid).reverse();
+    const adminHist = Object.values(adminHistRaw || {}).sort((a, b) => Number(b?.timestamp || 0) - Number(a?.timestamp || 0));
 
     const bExp = Number(u["Badge Expire At"] || 0);
     const cExp = Number(u["Creator Expire At"] || 0);
@@ -473,10 +845,10 @@ export async function initUsers() {
     inspEl.innerHTML = `
       <div class="u-modal-sticky-header">
         <div class="row">
-          <img src="${u.Profile || "../assets/profile_user.png"}" class="u-avatar-lg" alt="" />
+          <img src="${esc(u.Profile || "../assets/profile_user.png")}" class="u-avatar-lg" alt="" />
           <div>
-            <b>${`${u["Frist Name"] || ""} ${u["Last Name"] || ""}`.trim() || uid} ${renderBadgeIcon(badgeCur, 18)}</b>
-            <div class="muted" id="copyUidBtn" style="cursor:pointer;">UID: ${uid} (Copy)</div>
+            <b>${esc(`${u["Frist Name"] || ""} ${u["Last Name"] || ""}`.trim() || uid)} ${renderBadgeIcon(badgeCur, 18)}</b>
+            <div class="muted" id="copyUidBtn" style="cursor:pointer;">Copy UID</div>
           </div>
         </div>
         <button id="closeInspBtn" class="sec sm">বন্ধ করুন</button>
@@ -509,6 +881,11 @@ export async function initUsers() {
         </div>
       </div>
 
+      <div class="card u-light-card mt-12">
+        <div class="tag" style="margin-bottom:8px;">ADMIN UPDATE HISTORY (${adminHist.length})</div>
+        ${renderAdminHistoryList(adminHist)}
+      </div>
+
       <div class="grid2 mt-12">
         <div class="card u-light-card">
           <div class="tag" style="margin-bottom:8px;">WITHDRAWAL LOG (${userWd.length})</div>
@@ -521,7 +898,6 @@ export async function initUsers() {
       </div>
     `;
 
-    // প্রতি সেকেন্ডে লাইভ কাউন্টডাউন (Badge, Creator, Withdraw Lock)
     if (countdownTimer) clearInterval(countdownTimer);
     countdownTimer = setInterval(() => {
       const bEl = inspEl.querySelector('[data-live-timer="badge"]');
@@ -548,17 +924,25 @@ export async function initUsers() {
       btn.onclick = async () => {
         const k = btn.dataset.editField;
         const type = btn.dataset.editType;
+        const prevVal = String(u[k] ?? "");
         const next = await openCustomDialog({
           title: `${k} এডিট করুন`,
-          subtitle: `UID: ${uid}`,
-          value: String(u[k] ?? ""),
+          subtitle: `User Edit`,
+          value: prevVal,
           type
         });
         if (next === null) return;
         const raw = String(next).trim();
         const val = type === "number" ? (raw === "" ? "0" : String(Number(raw) || 0)) : raw;
+        if (prevVal === val) return showToast("কোনো পরিবর্তন করা হয়নি", "warn");
+
         await dbUpdate(`${USER_NODE}/${uid}`, { [k]: val });
         ctx.users[uid][k] = val;
+        await pushAdminHistory(uid, {
+          actionType: "edit",
+          summary: `${k} পরিবর্তন করেছেন`,
+          changes: [{ label: k, from: prevVal || "-", to: val || "-" }]
+        });
         showToast(`${k} আপডেট হয়েছে`, "success");
         openInspector(uid);
         renderList();
@@ -572,6 +956,7 @@ export async function initUsers() {
         const offVal = cb.dataset.off;
         const onLbl = cb.dataset.onLbl;
         const offLbl = cb.dataset.offLbl;
+        const prevVal = String(u[key] ?? "");
         const lblEl = inspEl.querySelector(`[data-sw-lbl="${key}"]`);
         if (lblEl) lblEl.textContent = cb.checked ? onLbl : offLbl;
 
@@ -582,6 +967,11 @@ export async function initUsers() {
           const patch = { "Withdraw Lock": cb.checked ? "true" : "false", "Withdraw Lock Until": "0" };
           await dbUpdate(`${USER_NODE}/${uid}`, patch);
           Object.assign(ctx.users[uid], patch);
+          await pushAdminHistory(uid, {
+            actionType: cb.checked ? "approve" : "pending",
+            summary: cb.checked ? "Withdraw Lock খুলে দিয়েছেন (Manual)" : "Withdraw Lock চালু করেছেন (Manual)",
+            changes: [{ label: "Withdraw Lock", from: prevVal || "-", to: patch["Withdraw Lock"] }]
+          });
           showToast(cb.checked ? "Withdraw Unlocked (Manual)" : "Withdraw Locked (Manual)", "success");
           return openInspector(uid);
         }
@@ -603,12 +993,22 @@ export async function initUsers() {
             cb.checked ? "0" : (u["Creator Last Amount"] || "0"),
             cb.checked ? "Approved" : "Cancel"
           );
+          await pushAdminHistory(uid, {
+            actionType: cb.checked ? "approve" : "pending",
+            summary: cb.checked ? "Creator Permanent চালু করেছেন" : "Creator বন্ধ করেছেন",
+            changes: [{ label: "Creator", from: prevVal || "-", to: patch.Creator }]
+          });
           showToast(cb.checked ? "Active for Permanent" : "Deactive by Admin", "success");
           return openInspector(uid);
         }
 
         await dbUpdate(`${USER_NODE}/${uid}`, { [key]: val });
         ctx.users[uid][key] = val;
+        await pushAdminHistory(uid, {
+          actionType: cb.checked ? "approve" : "pending",
+          summary: `${cb.checked ? onLbl : offLbl} করেছেন`,
+          changes: [{ label: key, from: prevVal || "-", to: val || "-" }]
+        });
         showToast(`${cb.checked ? onLbl : offLbl}`, "success");
         openInspector(uid);
         renderList();
@@ -636,6 +1036,11 @@ export async function initUsers() {
         const patch = { "Verified Badge": "false", "Badge Plan": "none", "Badge Expire At": "0" };
         await dbUpdate(`${USER_NODE}/${uid}`, patch);
         await pushHistory(uid, "Verified", `${BADGE_LABELS[badgeCur] || "Verified Badge"} Cancel by Admin`, prevAmt, "Cancel");
+        await pushAdminHistory(uid, {
+          actionType: "pending",
+          summary: `${BADGE_LABELS[badgeCur] || "Verified Badge"} বাতিল করেছেন`,
+          changes: [{ label: "Verified Badge", from: badgeCur, to: "false" }]
+        });
         Object.assign(ctx.users[uid], patch);
         showToast(`${BADGE_LABELS[badgeCur] || "Verified Badge"} Cancel by Admin`, "success");
         openInspector(uid);
@@ -648,7 +1053,6 @@ export async function initUsers() {
         return showToast(`${bTitle} (${pLabel}) already active!`, "warn");
       }
 
-      // সঠিক Key ব্যবহার (Rd/Bl/Gr Weekly/Monthly/Yearly Price)
       const pKey = BADGE_PRICE_KEYS[color]?.[plan];
       const fee = parseFee(planBuy[pKey]);
       if (fee <= 0) return showToast("প্রাইস সেট করা নেই।", "error");
@@ -667,6 +1071,14 @@ export async function initUsers() {
       };
       await dbUpdate(`${USER_NODE}/${uid}`, patch);
       await pushHistory(uid, "Verified", `${bTitle} Active for ${pLabel}`, String(fee), "Complete");
+      await pushAdminHistory(uid, {
+        actionType: "approve",
+        summary: `${bTitle} (${pLabel}) চালু করেছেন • ৳${fee}`,
+        changes: [
+          { label: "Verified Badge", from: badgeCur, to: color },
+          { label: "Badge Plan", from: u["Badge Plan"] || "none", to: plan }
+        ]
+      });
       Object.assign(ctx.users[uid], patch);
       showToast(`${bTitle} Active for ${pLabel}`, "success");
       openInspector(uid);
@@ -683,7 +1095,6 @@ export async function initUsers() {
         return showToast(`Creator (${pLabel}) already active!`, "warn");
       }
 
-      // সঠিক Key ব্যবহার (Cr Weekly/Monthly/Yearly Price)
       const feeKey = CREATOR_PRICE_KEYS[plan];
       const fee = parseFee(planBuy[feeKey]);
       if (fee <= 0) return showToast("Creator প্রাইস সেট করা নেই।", "error");
@@ -706,6 +1117,14 @@ export async function initUsers() {
       };
       await dbUpdate(`${USER_NODE}/${uid}`, patch);
       await pushHistory(uid, "Creator", `Active for ${pLabel}`, String(fee), "Complete");
+      await pushAdminHistory(uid, {
+        actionType: "approve",
+        summary: `Creator (${pLabel}) চালু করেছেন • ৳${fee}`,
+        changes: [
+          { label: "Creator", from: creatorCur, to: "true" },
+          { label: "Creator Plan", from: u["Creator Plan"] || "none", to: plan }
+        ]
+      });
       Object.assign(ctx.users[uid], patch);
       showToast(`Active for ${pLabel}`, "success");
       openInspector(uid);
@@ -726,6 +1145,11 @@ export async function initUsers() {
       const exp = String(Date.now() + 16 * 86400000);
       const patch = { "Withdraw Lock": "false", "Withdraw Lock Until": exp };
       await dbUpdate(`${USER_NODE}/${uid}`, patch);
+      await pushAdminHistory(uid, {
+        actionType: "pending",
+        summary: "১৬ দিনের Withdraw Lock চালু করেছেন",
+        changes: [{ label: "Withdraw Lock", from: lockCur, to: "false (16d)" }]
+      });
       Object.assign(ctx.users[uid], patch);
       showToast("Withdraw Locked for 16 Days", "success");
       openInspector(uid);
