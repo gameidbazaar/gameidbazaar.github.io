@@ -42,6 +42,61 @@ function formatTime(val) {
   }
 }
 
+function formatHistoryDate(isoOrNum) {
+  if (!isoOrNum) return "";
+  const d = new Date(isoOrNum);
+  if (Number.isNaN(d.getTime())) return String(isoOrNum);
+  try {
+    return d.toLocaleString("bn-BD", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit"
+    });
+  } catch (_) {
+    return d.toLocaleString();
+  }
+}
+
+async function resolveActorInfo() {
+  const u = auth?.currentUser;
+  const uid = u?.uid || "";
+  const email = (u?.email || "").trim();
+  let profileName = "";
+
+  if (uid) {
+    try {
+      const prof = await safeGet(`admin_profiles/${uid}`);
+      profileName = String(prof?.name || "").trim();
+    } catch (_) {}
+  }
+
+  const fallbackFromEmail = email ? email.split("@")[0] : "";
+  const name =
+    profileName ||
+    String(u?.displayName || "").trim() ||
+    (uid === OWNER_UID ? "Owner VIP" : fallbackFromEmail || "Admin");
+  const roleLabel = uid === OWNER_UID ? "Owner" : "Staff";
+
+  return { uid, name, email: email || "ইমেইল নেই", roleLabel };
+}
+
+function buildHistoryEntry({ status, actionType, summary, changes = [], actor }) {
+  return {
+    at: new Date().toISOString(),
+    timestamp: Date.now(),
+    status,
+    actionType,
+    note: summary,
+    changes,
+    byUid: actor?.uid || "",
+    byName: actor?.name || "Admin",
+    byEmail: actor?.email || "",
+    byRole: actor?.roleLabel || "Admin"
+  };
+}
+
 function isApprovedStatus(val) {
   const s = String(val ?? "").trim().toLowerCase();
   return s === "true" || s === "approved";
@@ -345,8 +400,30 @@ function injectPostStyles() {
       justify-content: flex-end; gap: 8px; background: #f8fafc;
     }
     .ap-confirm-text { margin: 0; font-size: 14px; color: #334155; line-height: 1.5; }
-    .ap-hist-box { margin-top: 14px; border-top: 1px solid #e2e8f0; padding-top: 12px; }
-    .ap-hist-item { font-size: 12px; color: #475569; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 10px; margin-bottom: 6px; }
+
+    .ap-hist-box { margin-top: 16px; border-top: 1px solid #e2e8f0; padding-top: 14px; }
+    .ap-hist-item {
+      background: #f8fafc; border: 1px solid #e2e8f0; border-left: 3px solid #0284c7;
+      border-radius: 12px; padding: 10px 12px; margin-bottom: 8px;
+    }
+    .ap-hist-item.approve { border-left-color: #059669; }
+    .ap-hist-item.pending { border-left-color: #d97706; }
+    .ap-hist-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .ap-hist-actor { font-size: 12.5px; font-weight: 800; color: #0f172a; }
+    .ap-hist-email { font-size: 11px; color: #64748b; font-weight: 600; }
+    .ap-hist-badge {
+      font-size: 10.5px; font-weight: 800; padding: 2px 8px; border-radius: 999px;
+      background: #e0f2fe; color: #0369a1;
+    }
+    .ap-hist-badge.approve { background: #dcfce7; color: #15803d; }
+    .ap-hist-badge.pending { background: #fef3c7; color: #b45309; }
+    .ap-hist-summary { font-size: 12.5px; color: #1e293b; font-weight: 700; margin-top: 5px; line-height: 1.45; }
+    .ap-hist-changes { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }
+    .ap-hist-diff {
+      font-size: 11.5px; color: #334155; background: #fff; border: 1px solid #e2e8f0;
+      border-radius: 8px; padding: 5px 8px; line-height: 1.35;
+    }
+    .ap-hist-time { font-size: 10.5px; color: #64748b; margin-top: 5px; }
 
     .ap-user-row {
       display: flex; align-items: center; gap: 10px; padding: 10px 12px;
@@ -615,6 +692,43 @@ function openCommentsPopup(postId, commentsList, usersMap, badgeAssets, canModer
   document.body.appendChild(backdrop);
 }
 
+function renderHistoryList(history) {
+  if (!history.length) {
+    return `<div class="ap-hist-item">কোনো আপডেট হিস্টোরি নেই</div>`;
+  }
+  return history.slice().reverse().slice(0, 10).map((h) => {
+    const approved = isApprovedStatus(h.status);
+    const toneClass = h.actionType === "approve" ? "approve" : h.actionType === "pending" ? "pending" : approved ? "approve" : "";
+    const actorName = h.byName || "Admin";
+    const actorEmail = h.byEmail || "";
+    const badgeText = h.actionType === "approve" ? "Approved" : h.actionType === "pending" ? "Pending" : "Updated";
+    const changes = Array.isArray(h.changes) ? h.changes : [];
+
+    return `
+      <div class="ap-hist-item ${toneClass}">
+        <div class="ap-hist-top">
+          <div>
+            <span class="ap-hist-actor">${esc(actorName)}</span>
+            ${actorEmail ? `<span class="ap-hist-email"> • ${esc(actorEmail)}</span>` : ""}
+          </div>
+          <span class="ap-hist-badge ${toneClass}">${esc(badgeText)}</span>
+        </div>
+        <div class="ap-hist-summary">${esc(h.note || "পোস্ট আপডেট করা হয়েছে")}</div>
+        ${changes.length ? `
+          <div class="ap-hist-changes">
+            ${changes.map((c) => `
+              <div class="ap-hist-diff">
+                <b>${esc(c.label)}:</b> ${esc(c.from || "-")} → <b>${esc(c.to || "-")}</b>
+              </div>
+            `).join("")}
+          </div>
+        ` : ""}
+        <div class="ap-hist-time">🕒 ${esc(formatHistoryDate(h.at || h.timestamp))}</div>
+      </div>
+    `;
+  }).join("");
+}
+
 function openManagePopup(id, p, perms, onSave) {
   const f = perms.fields || {};
   const canV = (k) => perms.isOwner || !!f[k]?.view;
@@ -731,12 +845,8 @@ function openManagePopup(id, p, perms, onSave) {
       <div class="ap-modal-body">
         ${fieldHtml.length ? `<div class="ap-modal-grid">${fieldHtml.join("")}</div>` : `<p class="ap-confirm-text" style="text-align:center;">আপনার জন্য কোনো ফিল্ড দেখার অনুমতি নেই।</p>`}
         <div class="ap-hist-box">
-          <div class="ap-label" style="margin-bottom:6px;">আপডেট হিস্টোরি</div>
-          ${history.slice().reverse().slice(0, 5).map((h) => `
-            <div class="ap-hist-item">
-              <b>${isApprovedStatus(h.status) ? "Approved" : "Pending"}</b> • ${esc(h.note || "আপডেট")} • <span style="color:#64748b;">${esc(h.at || "")}</span>
-            </div>
-          `).join("") || `<div class="ap-hist-item">কোনো হিস্টোরি নেই</div>`}
+          <div class="ap-label" style="margin-bottom:8px;">আপডেট হিস্টোরি (অ্যাক্টিভিটি লগ)</div>
+          ${renderHistoryList(history)}
         </div>
       </div>
       <div class="ap-modal-foot">
@@ -762,35 +872,86 @@ function openManagePopup(id, p, perms, onSave) {
   if (saveBtn) {
     saveBtn.onclick = async () => {
       const updates = { updatedAt: Date.now() };
+      const changes = [];
       let nextStatus = approved ? "true" : "Pending";
+
+      const track = (key, label, oldVal, newVal, dbFields) => {
+        const prev = String(oldVal ?? "").trim();
+        const next = String(newVal ?? "").trim();
+        if (prev !== next) {
+          changes.push({ key, label, from: prev || "-", to: next || "-" });
+          dbFields.forEach((fName) => { updates[fName] = next; });
+        }
+      };
 
       if (canE("pf_status") && stEl) {
         nextStatus = stEl.value;
-        updates.Nxuri_Status = nextStatus;
-        updates.status = nextStatus === "true" ? "approved" : "pending";
+        const prevApproved = approved ? "Approved" : "Pending";
+        const nextApproved = nextStatus === "true" ? "Approved" : "Pending";
+        if (prevApproved !== nextApproved) {
+          changes.push({ key: "status", label: "স্ট্যাটাস", from: prevApproved, to: nextApproved });
+          updates.Nxuri_Status = nextStatus;
+          updates.status = nextStatus === "true" ? "approved" : "pending";
+        }
       }
-      if (canE("pf_title")) updates.Nxuri_Id_Title = backdrop.querySelector("#pmTitle").value.trim();
-      if (canE("pf_price")) updates.Nxuri_Gm_Price = backdrop.querySelector("#pmPrice").value.trim();
-      if (canE("pf_discount")) updates.Nxuri_Discount = backdrop.querySelector("#pmDiscount").value.trim();
+      if (canE("pf_title")) {
+        track("title", "টাইটেল", p.Nxuri_Id_Title || p.title || "", backdrop.querySelector("#pmTitle").value, ["Nxuri_Id_Title"]);
+      }
+      if (canE("pf_price")) {
+        track("price", "বিক্রয় মূল্য", p.Nxuri_Gm_Price || "", backdrop.querySelector("#pmPrice").value, ["Nxuri_Gm_Price"]);
+      }
+      if (canE("pf_discount")) {
+        track("discount", "ডিসকাউন্ট", p.Nxuri_Discount || "0", backdrop.querySelector("#pmDiscount").value, ["Nxuri_Discount"]);
+      }
       if (canE("pf_cat") && catEl) {
-        updates.Nxuri_Gm_Catagory = catEl.value;
-        updates.Nxuri_Cat = catEl.value;
+        track("category", "গেম নাম", p.Nxuri_Gm_Catagory || "", catEl.value, ["Nxuri_Gm_Catagory", "Nxuri_Cat"]);
       }
-      if (canE("pf_name")) updates.Nxuri_Gm_Name = backdrop.querySelector("#pmGmName").value.trim();
-      if (canE("pf_uid")) updates.Nxuri_Gm_Uid = backdrop.querySelector("#pmGmUid").value.trim();
-      if (canE("pf_level")) updates.Nxuri_Gm_Level = backdrop.querySelector("#pmLevel").value.trim();
-      if (canE("pf_region") && regEl) updates.Nxuri_Gm_region = regEl.value;
-      if (canE("pf_phone")) updates.Nxuri_Gm_phone = backdrop.querySelector("#pmPhone").value.trim();
-      if (canE("pf_banner")) updates.Nxuri_Banner = backdrop.querySelector("#pmImg").value.trim();
-      if (canE("pf_video")) updates.Nxuri_Gm_Video = backdrop.querySelector("#pmVideo").value.trim();
+      if (canE("pf_name")) {
+        track("gm_name", "আইডি নাম", p.Nxuri_Gm_Name || "", backdrop.querySelector("#pmGmName").value, ["Nxuri_Gm_Name"]);
+      }
+      if (canE("pf_uid")) {
+        track("gm_uid", "আইডি কোড (UID)", p.Nxuri_Gm_Uid || "", backdrop.querySelector("#pmGmUid").value, ["Nxuri_Gm_Uid"]);
+      }
+      if (canE("pf_level")) {
+        track("level", "লেভেল", p.Nxuri_Gm_Level || "", backdrop.querySelector("#pmLevel").value, ["Nxuri_Gm_Level"]);
+      }
+      if (canE("pf_region") && regEl) {
+        track("region", "অঞ্চল", p.Nxuri_Gm_region || "", regEl.value, ["Nxuri_Gm_region"]);
+      }
+      if (canE("pf_phone")) {
+        track("phone", "ফোন নাম্বার", p.Nxuri_Gm_phone || "", backdrop.querySelector("#pmPhone").value, ["Nxuri_Gm_phone"]);
+      }
+      if (canE("pf_banner")) {
+        track("banner", "ব্যানার লিংক", p.Nxuri_Banner || p.image || "", backdrop.querySelector("#pmImg").value, ["Nxuri_Banner"]);
+      }
+      if (canE("pf_video")) {
+        track("video", "ভিডিও লিংক", p.Nxuri_Gm_Video || "", backdrop.querySelector("#pmVideo").value, ["Nxuri_Gm_Video"]);
+      }
 
-      updates.history = [
-        ...history,
-        { at: new Date().toISOString(), status: nextStatus, note: "অ্যাডমিন থেকে তথ্য পরিবর্তন" }
-      ];
+      if (!changes.length) {
+        showToast("কোনো পরিবর্তন করা হয়নি", "warn");
+        return;
+      }
+
+      const actor = await resolveActorInfo();
+      const labelsList = changes.map((c) => c.label).join(", ");
+      const entry = buildHistoryEntry({
+        status: nextStatus,
+        actionType: "edit",
+        summary: `${actor.name} (${actor.email}) পোস্টটির ${labelsList} পরিবর্তন করেছেন`,
+        changes,
+        actor
+      });
+
+      updates.history = [...history, entry];
 
       await dbUpdate(`Nxuri_Publish/${id}`, updates);
-      await logAdminAction("post_update", id, { status: nextStatus });
+      await logAdminAction("post_update", id, {
+        status: nextStatus,
+        byName: actor.name,
+        byEmail: actor.email,
+        changes
+      });
       close();
       showToast("পোস্টের তথ্য পরিবর্তন করা হয়েছে");
       if (onSave) onSave();
@@ -1129,9 +1290,20 @@ export async function initPosts() {
       const id = btn.dataset.pApprove;
       const p = posts[id] || {};
       const history = Array.isArray(p.history) ? p.history : [];
-      const nextHist = [...history, { at: new Date().toISOString(), status: "true", note: "পোস্ট অ্যাপ্রুভ করা হয়েছে" }];
-      await dbUpdate(`Nxuri_Publish/${id}`, { Nxuri_Status: "true", status: "approved", history: nextHist, updatedAt: Date.now() });
-      await logAdminAction("post_approve", id);
+      const actor = await resolveActorInfo();
+      const entry = buildHistoryEntry({
+        status: "true",
+        actionType: "approve",
+        summary: `${actor.name} (${actor.email}) পোস্টটি Approve করেছেন`,
+        actor
+      });
+      await dbUpdate(`Nxuri_Publish/${id}`, {
+        Nxuri_Status: "true",
+        status: "approved",
+        history: [...history, entry],
+        updatedAt: Date.now()
+      });
+      await logAdminAction("post_approve", id, { byName: actor.name, byEmail: actor.email });
       showToast("পোস্ট অ্যাপ্রুভ হয়েছে");
       initPosts();
     };
@@ -1142,9 +1314,20 @@ export async function initPosts() {
       const id = btn.dataset.pPending;
       const p = posts[id] || {};
       const history = Array.isArray(p.history) ? p.history : [];
-      const nextHist = [...history, { at: new Date().toISOString(), status: "Pending", note: "পোস্ট পেন্ডিং করা হয়েছে" }];
-      await dbUpdate(`Nxuri_Publish/${id}`, { Nxuri_Status: "Pending", status: "pending", history: nextHist, updatedAt: Date.now() });
-      await logAdminAction("post_pending", id);
+      const actor = await resolveActorInfo();
+      const entry = buildHistoryEntry({
+        status: "Pending",
+        actionType: "pending",
+        summary: `${actor.name} (${actor.email}) পোস্টটি Pending করেছেন`,
+        actor
+      });
+      await dbUpdate(`Nxuri_Publish/${id}`, {
+        Nxuri_Status: "Pending",
+        status: "pending",
+        history: [...history, entry],
+        updatedAt: Date.now()
+      });
+      await logAdminAction("post_pending", id, { byName: actor.name, byEmail: actor.email });
       showToast("পোস্ট পেন্ডিং হয়েছে", "warn");
       initPosts();
     };
@@ -1160,13 +1343,14 @@ export async function initPosts() {
         danger: true
       });
       if (!ok) return;
+      const actor = await resolveActorInfo();
       await Promise.all([
         dbRemove(`Nxuri_Publish/${id}`),
         dbRemove(`post_likes/${id}`).catch(() => {}),
         dbRemove(`post_views/${id}`).catch(() => {}),
         dbRemove(`post_comments/${id}`).catch(() => {})
       ]);
-      await logAdminAction("post_delete", id);
+      await logAdminAction("post_delete", id, { byName: actor.name, byEmail: actor.email });
       showToast("পোস্ট ডিলিট করা সফল হয়েছে", "error");
       initPosts();
     };
