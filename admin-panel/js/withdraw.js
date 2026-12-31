@@ -42,12 +42,10 @@ function statusStyle(status) {
 
 function getWithdrawPerm(key) {
   if (ctx.role === "owner") return { view: true, edit: true };
-  // আগে admin_plan_permissions বা admin_withdraw_permissions থেকে চেক করবে
   const p = ctx.planPerms?.[key] || ctx.withdrawPerms?.[key];
   if (p && typeof p === "object") {
     return { view: !!p.view, edit: !!p.view && !!p.edit };
   }
-  // যদি নতুন পারমিশন এখনো সেভ না হয়ে থাকে, তবে ডিফল্টভাবে withdraw_manage অনুযায়ী দেখাবে
   return { view: true, edit: true };
 }
 
@@ -163,14 +161,14 @@ function showToast(msg, type = "success") {
   setTimeout(() => {
     el.classList.remove("show");
     setTimeout(() => el.remove(), 220);
-  }, 2200);
+  }, 1800);
 }
 
-function copyText(text, label = "Copied") {
-  if (!text) return showToast("কপি করার মতো কিছু পাওয়া যায়নি", "warn");
+function copyText(text, toastMsg = "কপি হয়েছে") {
+  if (!text) return showToast("নম্বর নেই", "warn");
   navigator.clipboard?.writeText(String(text)).then(
-    () => showToast(`${label}: ${text}`, "success"),
-    () => showToast("কপি করা যায়নি", "error")
+    () => showToast(toastMsg, "success"),
+    () => showToast("কপি হয়নি", "error")
   );
 }
 
@@ -222,7 +220,7 @@ export async function initWithdraw() {
               return `<button type="button" class="wd-filter-btn ${activeFilter === f ? "active" : ""}" data-wd-filter="${esc(f)}">${esc(f)} (${count})</button>`;
             }).join("")}
           </div>
-          <input id="wdSearchInput" placeholder="Search by UID, Payment Number, TrxId, Hold..." value="${esc(queryText)}" />
+          <input id="wdSearchInput" placeholder="Search by UID, Number, Hold..." value="${esc(queryText)}" />
         </div>
 
         <div class="wd-queue-head">
@@ -241,7 +239,8 @@ export async function initWithdraw() {
             const pill = statusStyle(st);
             const itemKey = String(item.Key || item.key);
             const uid = String(item.Uid || "");
-            const payNum = String(item.Number || "");
+            const payMethod = String(item.Number || "");
+            const receiverNum = String(item.TrxId || "");
 
             let actionHtml = "";
             if (st === "Pending..." && canEditPending()) {
@@ -254,7 +253,7 @@ export async function initWithdraw() {
               actionHtml = `
                 <div class="wd-inline-actions">
                   <button type="button" class="wd-act-btn wd-btn-done" data-wd-done="${esc(itemKey)}">Complete</button>
-                  <button type="button" class="wd-act-btn wd-btn-cancel" data-wd-cancel="${esc(itemKey)}">Cancel &amp; Refund</button>
+                  <button type="button" class="wd-act-btn wd-btn-cancel" data-wd-cancel="${esc(itemKey)}">Cancel</button>
                 </div>
               `;
             }
@@ -271,13 +270,15 @@ export async function initWithdraw() {
                 <div class="wd-divider"></div>
                 <div class="wd-meta">
                   <div class="wd-meta-row">
-                    <div class="wd-num-wrap">
-                      <span class="wd-num">Payment : ${esc(payNum || "-")}</span>
-                      ${payNum ? `<button type="button" class="wd-copy-btn" data-copy-num="${esc(payNum)}" title="Copy payment number">📋 Copy</button>` : ""}
-                    </div>
+                    <span class="wd-num">Payment : ${esc(payMethod || "-")}</span>
                     <button type="button" class="sec sm" data-copy-uid="${esc(uid)}" style="padding:3px 8px;font-size:11px;">UID</button>
                   </div>
-                  <div class="wd-trx">Receiver : ${esc(item.TrxId || "-")}</div>
+                  <div class="wd-meta-row">
+                    <div class="wd-num-wrap">
+                      <span class="wd-trx">Receiver : ${esc(receiverNum || "-")}</span>
+                      ${receiverNum ? `<button type="button" class="wd-copy-btn" data-copy-num="${esc(receiverNum)}" title="Copy number">📋 Copy</button>` : ""}
+                    </div>
+                  </div>
                   <div class="wd-amt">Balance : ${esc(item.Amount ?? 0)}.TK</div>
                 </div>
                 <div class="wd-foot">
@@ -289,7 +290,7 @@ export async function initWithdraw() {
                 ${actionHtml}
               </div>
             `;
-          }).join("") : `<div class="msg">কোনো Withdraw রিকোয়েস্ট পাওয়া যায়নি।</div>`}
+          }).join("") : `<div class="msg">কোনো রিকোয়েস্ট নেই।</div>`}
         </div>
       </div>
     `;
@@ -310,11 +311,11 @@ export async function initWithdraw() {
     }
 
     box.querySelectorAll("[data-copy-num]").forEach((btn) => {
-      btn.onclick = () => copyText(btn.dataset.copyNum, "Number Copied");
+      btn.onclick = () => copyText(btn.dataset.copyNum, "নম্বর কপি হয়েছে");
     });
 
     box.querySelectorAll("[data-copy-uid]").forEach((btn) => {
-      btn.onclick = () => copyText(btn.dataset.copyUid, "UID Copied");
+      btn.onclick = () => copyText(btn.dataset.copyUid, "UID কপি হয়েছে");
     });
 
     // Pending -> Processing
@@ -331,7 +332,7 @@ export async function initWithdraw() {
           dbUpdate(`${HISTORY_NODE}/${key}`, patch)
         ]);
         await logAdminAction("withdraw_processing", key, { uid: item.Uid || "", amount: item.Amount || 0 });
-        showToast("স্ট্যাটাস Processing-এ পাঠানো হয়েছে", "success");
+        showToast("প্রসেসিং শুরু হয়েছে", "success");
         await render();
       };
     });
@@ -365,7 +366,7 @@ export async function initWithdraw() {
 
         await Promise.all(updates);
         await logAdminAction("withdraw_complete", key, { uid, amount });
-        showToast("Withdraw Complete করা হয়েছে", "success");
+        showToast("উত্তোলন সফল হয়েছে", "success");
         await render();
       };
     });
@@ -376,7 +377,7 @@ export async function initWithdraw() {
         const key = btn.dataset.wdCancel;
         const item = allRows.find((r) => String(r.Key || r.key) === key);
         if (!item) return;
-        const reason = prompt("Cancel করার কারণ লিখুন (ঐচ্ছিক):", "Cancelled by Admin");
+        const reason = prompt("বাতিলের কারণ (ঐচ্ছিক):", "Cancelled by Admin");
         if (reason === null) return;
         btn.disabled = true;
         const uid = String(item.Uid || "");
@@ -399,7 +400,7 @@ export async function initWithdraw() {
 
         await Promise.all(updates);
         await logAdminAction("withdraw_cancel", key, { uid, amount, reason });
-        showToast("Withdraw Cancel ও ব্যালেন্স রিফান্ড করা হয়েছে", "warn");
+        showToast("উত্তোলন বাতিল হয়েছে", "warn");
         await render();
       };
     });
