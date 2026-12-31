@@ -146,6 +146,43 @@ function ensureWithdrawStyles() {
     .wd-btn-proc { background: #f59e0b; color: #0f172a; }
     .wd-btn-done { background: #059669; color: #ffffff; }
     .wd-btn-cancel { background: #dc2626; color: #ffffff; }
+
+    .wd-modal-backdrop {
+      position: fixed; inset: 0; z-index: 10050;
+      background: rgba(15, 23, 42, 0.55); backdrop-filter: blur(4px);
+      display: flex; align-items: center; justify-content: center; padding: 16px;
+      animation: wdFadeIn .16s ease;
+    }
+    @keyframes wdFadeIn { from { opacity: 0; } to { opacity: 1; } }
+    .wd-modal {
+      width: 100%; max-width: 390px;
+      background: #ffffff; border: 1px solid #e2e8f0; border-radius: 22px;
+      padding: 20px; box-shadow: 0 24px 60px rgba(15, 23, 42, 0.25);
+      animation: wdPopIn .18s ease;
+    }
+    @keyframes wdPopIn { from { transform: scale(.95); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+    .wd-modal-badge {
+      width: 48px; height: 48px; border-radius: 16px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 22px; font-weight: 900; margin-bottom: 12px;
+    }
+    .wd-modal-badge.done { background: #ecfdf5; color: #059669; border: 1px solid #a7f3d0; }
+    .wd-modal-badge.cancel { background: #fef2f2; color: #dc2626; border: 1px solid #fecaca; }
+    .wd-modal-title { margin: 0; font-size: 17px; font-weight: 800; color: #0f172a; }
+    .wd-modal-desc { margin: 6px 0 14px; font-size: 13px; color: #475569; line-height: 1.5; }
+    .wd-modal-info {
+      background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 14px;
+      padding: 10px 12px; font-size: 12.5px; color: #1e293b;
+      display: flex; flex-direction: column; gap: 4px; margin-bottom: 16px;
+    }
+    .wd-modal-actions { display: flex; gap: 10px; }
+    .wd-modal-btn {
+      flex: 1; padding: 11px 14px; border-radius: 12px;
+      font-size: 13.5px; font-weight: 800; border: none; cursor: pointer;
+    }
+    .wd-modal-cancel { background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; }
+    .wd-modal-ok-done { background: #059669; color: #ffffff; }
+    .wd-modal-ok-cancel { background: #dc2626; color: #ffffff; }
   `;
   document.head.appendChild(style);
 }
@@ -176,6 +213,48 @@ function copyText(text, toastMsg = "কপি হয়েছে") {
   );
 }
 
+function openConfirmDialog({ type, item }) {
+  return new Promise((resolve) => {
+    const isDone = type === "done";
+    const backdrop = document.createElement("div");
+    backdrop.className = "wd-modal-backdrop";
+    backdrop.innerHTML = `
+      <div class="wd-modal" role="dialog" aria-modal="true">
+        <div class="wd-modal-badge ${isDone ? "done" : "cancel"}">${isDone ? "✓" : "✕"}</div>
+        <h4 class="wd-modal-title">${isDone ? "উত্তোলন সম্পন্ন করবেন?" : "উত্তোলন বাতিল করবেন?"}</h4>
+        <p class="wd-modal-desc">
+          ${isDone
+            ? "আপনি কি নিশ্চিত যে এই উত্তোলনটি সফলভাবে সম্পন্ন হয়েছে?"
+            : "আপনি কি নিশ্চিত যে এই উত্তোলনটি বাতিল করতে চান? ব্যালেন্স রিফান্ড হয়ে যাবে।"}
+        </p>
+        <div class="wd-modal-info">
+          <div><b>নম্বর:</b> ${esc(item.TrxId || "-")}</div>
+          <div><b>মাধ্যম:</b> ${esc(item.Number || "-")}</div>
+          <div><b>পরিমাণ:</b> ${esc(item.Amount ?? 0)} TK</div>
+        </div>
+        <div class="wd-modal-actions">
+          <button type="button" class="wd-modal-btn wd-modal-cancel" id="wdDlgNo">না</button>
+          <button type="button" class="wd-modal-btn ${isDone ? "wd-modal-ok-done" : "wd-modal-ok-cancel"}" id="wdDlgYes">
+            ${isDone ? "হ্যাঁ, সম্পন্ন" : "হ্যাঁ, বাতিল"}
+          </button>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(backdrop);
+    const cleanup = (val) => {
+      backdrop.remove();
+      resolve(val);
+    };
+
+    backdrop.addEventListener("click", (e) => {
+      if (e.target === backdrop) cleanup(false);
+    });
+    backdrop.querySelector("#wdDlgNo").onclick = () => cleanup(false);
+    backdrop.querySelector("#wdDlgYes").onclick = () => cleanup(true);
+  });
+}
+
 export async function initWithdraw() {
   ensureWithdrawStyles();
   const box = document.getElementById("withdrawBox");
@@ -193,13 +272,11 @@ export async function initWithdraw() {
 
   let activeFilter = allowedFilters[0];
   let queryText = "";
+  let allRows = [];
 
-  async function render() {
-    const raw = (await safeGet(OUT_NODE)) || {};
-    // পুরাতন উপরে, নতুন নিচে (FIFO queue)
-    const allRows = Object.entries(raw)
-      .map(([k, v]) => ({ key: k, ...(v && typeof v === "object" ? v : {}) }))
-      .filter((item) => canViewStatus(item.Status || "Pending..."));
+  function renderListOnly() {
+    const listEl = box.querySelector("#wdListContainer");
+    if (!listEl) return;
 
     const filtered = allRows.filter((item) => {
       const st = String(item.Status || "Pending...");
@@ -209,125 +286,75 @@ export async function initWithdraw() {
       return hay.includes(queryText);
     });
 
-    box.innerHTML = `
-      <div class="wd-shell">
-        <div class="wd-hero">
-          <div class="row" style="gap:10px;">
-            <div class="wd-bar" style="height:26px;"></div>
-            <div>
-              <h4 class="wd-title">Withdraw Money</h4>
-              <div class="wd-sub">Process &amp; manage user withdrawal requests</div>
+    listEl.innerHTML = filtered.length ? filtered.map((item) => {
+      const st = String(item.Status || "Pending...");
+      const hold = String(item.Hold || "Payout");
+      const isCashOut = hold === "Cash Out";
+      const pill = statusStyle(st);
+      const itemKey = String(item.Key || item.key);
+      const uid = String(item.Uid || "");
+      const payMethod = String(item.Number || "");
+      const receiverNum = String(item.TrxId || "");
+
+      let actionHtml = "";
+      if (st === "Pending..." && canEditPending()) {
+        actionHtml = `
+          <div class="wd-inline-actions">
+            <button type="button" class="wd-act-btn wd-btn-proc" data-wd-proc="${esc(itemKey)}">Processing</button>
+          </div>
+        `;
+      } else if (st === "Processing..." && canEditProcessing()) {
+        actionHtml = `
+          <div class="wd-inline-actions">
+            <button type="button" class="wd-act-btn wd-btn-done" data-wd-done="${esc(itemKey)}">Complete</button>
+            <button type="button" class="wd-act-btn wd-btn-cancel" data-wd-cancel="${esc(itemKey)}">Cancel</button>
+          </div>
+        `;
+      }
+
+      return `
+        <div class="wd-card" data-wd-key="${esc(itemKey)}">
+          <div class="wd-card-top">
+            <div class="row" style="gap:8px;min-width:0;flex:1;">
+              <div class="wd-bar"></div>
+              <div class="wd-hold ${isCashOut ? "cashout" : ""}">${esc(isCashOut ? "Cash Withdrawal" : hold)}</div>
             </div>
+            <span class="wd-tag">PAYOUTS</span>
           </div>
-          <span class="wd-pill">PAYOUTS • ${allRows.length}</span>
-        </div>
-
-        <div class="wd-toolbar">
-          <div class="wd-filters">
-            ${allowedFilters.map((f) => {
-              const count = f === "All" ? allRows.length : allRows.filter((r) => String(r.Status || "Pending...") === f).length;
-              return `<button type="button" class="wd-filter-btn ${activeFilter === f ? "active" : ""}" data-wd-filter="${esc(f)}">${esc(f)} (${count})</button>`;
-            }).join("")}
-          </div>
-          <input id="wdSearchInput" placeholder="Search by UID, Number, Hold..." value="${esc(queryText)}" />
-        </div>
-
-        <div class="wd-queue-head">
-          <div class="row" style="gap:8px;">
-            <div class="wd-bar" style="height:16px;background:#0284c7;"></div>
-            <b style="font-size:13px;">Payout Requests &amp; History</b>
-          </div>
-          <span class="tag" style="color:#b45309;border-color:#fde68a;background:#fffbeb;">OLDEST → NEWEST</span>
-        </div>
-
-        <div class="wd-list">
-          ${filtered.length ? filtered.map((item) => {
-            const st = String(item.Status || "Pending...");
-            const hold = String(item.Hold || "Payout");
-            const isCashOut = hold === "Cash Out";
-            const pill = statusStyle(st);
-            const itemKey = String(item.Key || item.key);
-            const uid = String(item.Uid || "");
-            const payMethod = String(item.Number || "");
-            const receiverNum = String(item.TrxId || "");
-
-            let actionHtml = "";
-            if (st === "Pending..." && canEditPending()) {
-              actionHtml = `
-                <div class="wd-inline-actions">
-                  <button type="button" class="wd-act-btn wd-btn-proc" data-wd-proc="${esc(itemKey)}">Processing</button>
-                </div>
-              `;
-            } else if (st === "Processing..." && canEditProcessing()) {
-              actionHtml = `
-                <div class="wd-inline-actions">
-                  <button type="button" class="wd-act-btn wd-btn-done" data-wd-done="${esc(itemKey)}">Complete</button>
-                  <button type="button" class="wd-act-btn wd-btn-cancel" data-wd-cancel="${esc(itemKey)}">Cancel</button>
-                </div>
-              `;
-            }
-
-            return `
-              <div class="wd-card" data-wd-key="${esc(itemKey)}">
-                <div class="wd-card-top">
-                  <div class="row" style="gap:8px;min-width:0;flex:1;">
-                    <div class="wd-bar"></div>
-                    <div class="wd-hold ${isCashOut ? "cashout" : ""}">${esc(isCashOut ? "Cash Withdrawal" : hold)}</div>
-                  </div>
-                  <span class="wd-tag">PAYOUTS</span>
-                </div>
-                <div class="wd-divider"></div>
-                <div class="wd-meta">
-                  <div class="wd-meta-row">
-                    <span class="wd-num">Payment : ${esc(payMethod || "-")}</span>
-                    <button type="button" class="sec sm" data-copy-uid="${esc(uid)}" style="padding:3px 8px;font-size:11px;">UID</button>
-                  </div>
-                  <div class="wd-meta-row">
-                    <div class="wd-num-wrap">
-                      <span class="wd-trx">Receiver : ${esc(receiverNum || "-")}</span>
-                      ${receiverNum ? `<button type="button" class="wd-copy-btn" data-copy-num="${esc(receiverNum)}" title="Copy number">📋 Copy</button>` : ""}
-                    </div>
-                  </div>
-                  <div class="wd-amt">Balance : ${esc(item.Amount ?? 0)}.TK</div>
-                </div>
-                <div class="wd-foot">
-                  <span class="wd-status-pill" style="background:${pill.bg};border-color:${pill.border};color:${pill.text};">
-                    Status : ${esc(pill.label)}
-                  </span>
-                  <span class="wd-date">${esc(item.date || "-")}</span>
-                </div>
-                ${actionHtml}
+          <div class="wd-divider"></div>
+          <div class="wd-meta">
+            <div class="wd-meta-row">
+              <span class="wd-num">Payment : ${esc(payMethod || "-")}</span>
+              <button type="button" class="sec sm" data-copy-uid="${esc(uid)}" style="padding:3px 8px;font-size:11px;">UID</button>
+            </div>
+            <div class="wd-meta-row">
+              <div class="wd-num-wrap">
+                <span class="wd-trx">Receiver : ${esc(receiverNum || "-")}</span>
+                ${receiverNum ? `<button type="button" class="wd-copy-btn" data-copy-num="${esc(receiverNum)}" title="Copy number">📋 Copy</button>` : ""}
               </div>
-            `;
-          }).join("") : `<div class="msg">কোনো রিকোয়েস্ট নেই।</div>`}
+            </div>
+            <div class="wd-amt">Balance : ${esc(item.Amount ?? 0)}.TK</div>
+          </div>
+          <div class="wd-foot">
+            <span class="wd-status-pill" style="background:${pill.bg};border-color:${pill.border};color:${pill.text};">
+              Status : ${esc(pill.label)}
+            </span>
+            <span class="wd-date">${esc(item.date || "-")}</span>
+          </div>
+          ${actionHtml}
         </div>
-      </div>
-    `;
+      `;
+    }).join("") : `<div class="msg">কোনো রিকোয়েস্ট নেই।</div>`;
 
-    box.querySelectorAll("[data-wd-filter]").forEach((btn) => {
-      btn.onclick = () => {
-        activeFilter = btn.dataset.wdFilter;
-        render();
-      };
-    });
-
-    const searchEl = box.querySelector("#wdSearchInput");
-    if (searchEl) {
-      searchEl.oninput = () => {
-        queryText = searchEl.value.trim().toLowerCase();
-        render();
-      };
-    }
-
-    box.querySelectorAll("[data-copy-num]").forEach((btn) => {
+    listEl.querySelectorAll("[data-copy-num]").forEach((btn) => {
       btn.onclick = () => copyText(btn.dataset.copyNum, "নম্বর কপি হয়েছে");
     });
 
-    box.querySelectorAll("[data-copy-uid]").forEach((btn) => {
+    listEl.querySelectorAll("[data-copy-uid]").forEach((btn) => {
       btn.onclick = () => copyText(btn.dataset.copyUid, "UID কপি হয়েছে");
     });
 
-    box.querySelectorAll("[data-wd-proc]").forEach((btn) => {
+    listEl.querySelectorAll("[data-wd-proc]").forEach((btn) => {
       btn.onclick = async () => {
         const key = btn.dataset.wdProc;
         const item = allRows.find((r) => String(r.Key || r.key) === key);
@@ -345,11 +372,14 @@ export async function initWithdraw() {
       };
     });
 
-    box.querySelectorAll("[data-wd-done]").forEach((btn) => {
+    listEl.querySelectorAll("[data-wd-done]").forEach((btn) => {
       btn.onclick = async () => {
         const key = btn.dataset.wdDone;
         const item = allRows.find((r) => String(r.Key || r.key) === key);
         if (!item) return;
+        const ok = await openConfirmDialog({ type: "done", item });
+        if (!ok) return;
+
         btn.disabled = true;
         const uid = String(item.Uid || "");
         const amount = String(item.Amount ?? "0");
@@ -378,18 +408,19 @@ export async function initWithdraw() {
       };
     });
 
-    box.querySelectorAll("[data-wd-cancel]").forEach((btn) => {
+    listEl.querySelectorAll("[data-wd-cancel]").forEach((btn) => {
       btn.onclick = async () => {
         const key = btn.dataset.wdCancel;
         const item = allRows.find((r) => String(r.Key || r.key) === key);
         if (!item) return;
-        const reason = prompt("বাতিলের কারণ (ঐচ্ছিক):", "Cancelled by Admin");
-        if (reason === null) return;
+        const ok = await openConfirmDialog({ type: "cancel", item });
+        if (!ok) return;
+
         btn.disabled = true;
         const uid = String(item.Uid || "");
         const amount = String(item.Amount ?? "0");
         const nowDate = formatNowDate();
-        const patch = { Status: "Cancel", date: nowDate, cancelReason: reason.trim() || "Cancelled by Admin" };
+        const patch = { Status: "Cancel", date: nowDate, cancelReason: "Cancelled by Admin" };
         const updates = [
           dbUpdate(`${OUT_NODE}/${key}`, patch),
           dbUpdate(`${HISTORY_NODE}/${key}`, patch)
@@ -405,11 +436,81 @@ export async function initWithdraw() {
         }
 
         await Promise.all(updates);
-        await logAdminAction("withdraw_cancel", key, { uid, amount, reason });
+        await logAdminAction("withdraw_cancel", key, { uid, amount });
         showToast("উত্তোলন বাতিল হয়েছে", "warn");
         await render();
       };
     });
+  }
+
+  async function render() {
+    const raw = (await safeGet(OUT_NODE)) || {};
+    allRows = Object.entries(raw)
+      .map(([k, v]) => ({ key: k, ...(v && typeof v === "object" ? v : {}) }))
+      .filter((item) => canViewStatus(item.Status || "Pending..."));
+
+    const currentVal = box.querySelector("#wdSearchInput")?.value ?? queryText;
+
+    box.innerHTML = `
+      <div class="wd-shell">
+        <div class="wd-hero">
+          <div class="row" style="gap:10px;">
+            <div class="wd-bar" style="height:26px;"></div>
+            <div>
+              <h4 class="wd-title">Withdraw Money</h4>
+              <div class="wd-sub">Process &amp; manage user withdrawal requests</div>
+            </div>
+          </div>
+          <span class="wd-pill">PAYOUTS • ${allRows.length}</span>
+        </div>
+
+        <div class="wd-toolbar">
+          <div class="wd-filters">
+            ${allowedFilters.map((f) => {
+              const count = f === "All" ? allRows.length : allRows.filter((r) => String(r.Status || "Pending...") === f).length;
+              return `<button type="button" class="wd-filter-btn ${activeFilter === f ? "active" : ""}" data-wd-filter="${esc(f)}">${esc(f)} (${count})</button>`;
+            }).join("")}
+          </div>
+          <input id="wdSearchInput" type="search" enterkeyhint="search" placeholder="Search by UID, Number, Hold..." value="${esc(currentVal)}" />
+        </div>
+
+        <div class="wd-queue-head">
+          <div class="row" style="gap:8px;">
+            <div class="wd-bar" style="height:16px;background:#0284c7;"></div>
+            <b style="font-size:13px;">Payout Requests &amp; History</b>
+          </div>
+          <span class="tag" style="color:#b45309;border-color:#fde68a;background:#fffbeb;">OLDEST → NEWEST</span>
+        </div>
+
+        <div id="wdListContainer" class="wd-list"></div>
+      </div>
+    `;
+
+    box.querySelectorAll("[data-wd-filter]").forEach((btn) => {
+      btn.onclick = () => {
+        activeFilter = btn.dataset.wdFilter;
+        box.querySelectorAll("[data-wd-filter]").forEach((b) => b.classList.toggle("active", b === btn));
+        renderListOnly();
+      };
+    });
+
+    const searchEl = box.querySelector("#wdSearchInput");
+    if (searchEl) {
+      searchEl.addEventListener("input", () => {
+        queryText = searchEl.value.trim().toLowerCase();
+        renderListOnly();
+      });
+      searchEl.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          queryText = searchEl.value.trim().toLowerCase();
+          renderListOnly();
+          searchEl.blur();
+        }
+      });
+    }
+
+    renderListOnly();
   }
 
   await render();
