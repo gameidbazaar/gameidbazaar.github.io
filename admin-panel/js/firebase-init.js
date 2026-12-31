@@ -4,7 +4,7 @@ import { getDatabase, ref, get, set, update, remove, push, onValue } from "https
 import { initOverview } from "./overview.js";
 import { initUsers } from "./users.js";
 import { initWithdraw } from "./withdraw.js";
-import { initAddMoney } from "./add-money.js";
+import { initAddMoney } from "./addmoney.js";
 import { initComplaints } from "./complaints.js";
 import { initPosts } from "./posts.js";
 import { initPlans } from "./plans.js";
@@ -60,6 +60,8 @@ export const ctx = {
   fieldPerms: {},
   switchPerms: {},
   planPerms: {},
+  withdrawPerms: {},
+  addMoneyPerms: {},
   users: {}
 };
 
@@ -147,6 +149,8 @@ function resetCtx() {
   ctx.fieldPerms = {};
   ctx.switchPerms = {};
   ctx.planPerms = {};
+  ctx.withdrawPerms = {};
+  ctx.addMoneyPerms = {};
   ctx.users = {};
   lastLoggedSessionUid = null;
   setDrawer(false);
@@ -248,11 +252,10 @@ if (auth) {
 
       if (!roleVal) {
         await signOut(auth);
-        showLogin(`এই অ্যাকাউন্টটি রিমুভ করা হয়েছে অথবা কোনো Admin/Staff রোলে নেই।`);
+        showLogin("এই অ্যাকাউন্টটি রিমুভ করা হয়েছে অথবা কোনো Admin/Staff রোলে নেই।");
         return;
       }
 
-      // স্টাফের জন্য রিয়েল-টাইম Auto-Logout ওয়াচার (রিমুভ করলেই সাথে সাথে কিক আউট হবে)
       stopRoleWatcher();
       if (user.uid !== OWNER_UID && db) {
         const roleRef = ref(db, `admin_roles/${user.uid}`);
@@ -277,6 +280,7 @@ if (auth) {
             safeGet(`admin_profiles/${user.uid}`)
           ]);
 
+      const mergedPlans = planPerms || {};
       ctx.uid = user.uid;
       ctx.email = user.email || "";
       ctx.role = roleVal;
@@ -284,7 +288,13 @@ if (auth) {
       ctx.permsObj = permsObj || {};
       ctx.fieldPerms = fieldPerms || {};
       ctx.switchPerms = switchPerms || {};
-      ctx.planPerms = planPerms || {};
+      ctx.planPerms = mergedPlans;
+      ctx.withdrawPerms = Object.fromEntries(
+        Object.entries(mergedPlans).filter(([k]) => k.startsWith("withdraw_"))
+      );
+      ctx.addMoneyPerms = Object.fromEntries(
+        Object.entries(mergedPlans).filter(([k]) => k.startsWith("addmoney_"))
+      );
 
       document.body.classList.toggle("theme-owner", roleVal === "owner");
       if (roleBadge) roleBadge.textContent = ROLE_LABELS[roleVal];
