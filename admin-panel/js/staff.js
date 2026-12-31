@@ -24,12 +24,20 @@ const PLAN_PERMS = [
   ["badge_plan", "Badge Subscription (7D/30D/365D)"],
   ["creator_plan", "Creator Subscription (7D/30D/365D)"],
   ["withdraw_lock", "Withdraw Lock Timer (16 Days)"],
-  ["withdraw_all", "Withdraw: All History (V = View)"],
+  ["withdraw_all", "Withdraw: All History (Auto-Select All)"],
   ["withdraw_pending", "Withdraw: Pending (V = View, E = Send Processing)"],
   ["withdraw_processing", "Withdraw: Processing (V = View, E = Complete/Cancel)"],
   ["withdraw_complete", "Withdraw: Complete (V = View)"],
-  ["withdraw_cancel", "Withdraw: Cancel (V = View)"]
+  ["withdraw_cancel", "Withdraw: Cancel (V = View)"],
+  ["addmoney_all", "Add Money: All History (Auto-Select All)"],
+  ["addmoney_pending", "Add Money: Pending (V = View, E = Send Processing)"],
+  ["addmoney_processing", "Add Money: Processing (V = View, E = Complete/Cancel)"],
+  ["addmoney_complete", "Add Money: Complete (V = View)"],
+  ["addmoney_cancel", "Add Money: Cancel (V = View)"]
 ];
+
+const WITHDRAW_CHILD_KEYS = ["withdraw_pending", "withdraw_processing", "withdraw_complete", "withdraw_cancel"];
+const ADDMONEY_CHILD_KEYS = ["addmoney_pending", "addmoney_processing", "addmoney_complete", "addmoney_cancel"];
 
 const ALL_MODS = Object.fromEntries(MODULES.map(m => [m, true]));
 const ALL_FIELDS = Object.fromEntries(FIELDS.map(f => [f, { view: true, edit: true }]));
@@ -38,11 +46,16 @@ const ALL_PLANS = {
   badge_plan: { view: true, edit: true },
   creator_plan: { view: true, edit: true },
   withdraw_lock: { view: true, edit: true },
-  withdraw_all: { view: true, edit: false },
+  withdraw_all: { view: true, edit: true },
   withdraw_pending: { view: true, edit: true },
   withdraw_processing: { view: true, edit: true },
   withdraw_complete: { view: true, edit: false },
-  withdraw_cancel: { view: true, edit: false }
+  withdraw_cancel: { view: true, edit: false },
+  addmoney_all: { view: true, edit: true },
+  addmoney_pending: { view: true, edit: true },
+  addmoney_processing: { view: true, edit: true },
+  addmoney_complete: { view: true, edit: false },
+  addmoney_cancel: { view: true, edit: false }
 };
 
 const ROLE_PRESETS = {
@@ -72,11 +85,16 @@ const ROLE_PRESETS = {
       badge_plan: { view: true, edit: true },
       creator_plan: { view: true, edit: true },
       withdraw_lock: { view: true, edit: true },
-      withdraw_all: { view: true, edit: false },
+      withdraw_all: { view: true, edit: true },
       withdraw_pending: { view: true, edit: true },
       withdraw_processing: { view: true, edit: true },
       withdraw_complete: { view: true, edit: false },
-      withdraw_cancel: { view: true, edit: false }
+      withdraw_cancel: { view: true, edit: false },
+      addmoney_all: { view: true, edit: true },
+      addmoney_pending: { view: true, edit: true },
+      addmoney_processing: { view: true, edit: true },
+      addmoney_complete: { view: true, edit: false },
+      addmoney_cancel: { view: true, edit: false }
     }
   },
   manager: {
@@ -106,7 +124,12 @@ const ROLE_PRESETS = {
       withdraw_pending: { view: true, edit: false },
       withdraw_processing: { view: true, edit: false },
       withdraw_complete: { view: true, edit: false },
-      withdraw_cancel: { view: true, edit: false }
+      withdraw_cancel: { view: true, edit: false },
+      addmoney_all: { view: true, edit: false },
+      addmoney_pending: { view: true, edit: false },
+      addmoney_processing: { view: true, edit: false },
+      addmoney_complete: { view: true, edit: false },
+      addmoney_cancel: { view: true, edit: false }
     }
   },
   moderator: {
@@ -133,7 +156,12 @@ const ROLE_PRESETS = {
       withdraw_pending: { view: false, edit: false },
       withdraw_processing: { view: false, edit: false },
       withdraw_complete: { view: false, edit: false },
-      withdraw_cancel: { view: false, edit: false }
+      withdraw_cancel: { view: false, edit: false },
+      addmoney_all: { view: false, edit: false },
+      addmoney_pending: { view: false, edit: false },
+      addmoney_processing: { view: false, edit: false },
+      addmoney_complete: { view: false, edit: false },
+      addmoney_cancel: { view: false, edit: false }
     }
   }
 };
@@ -218,7 +246,7 @@ export async function initStaff() {
       </div>
     </div>
     <div class="card">
-      <div class="tag" style="margin-bottom:8px;">Plan, Lock & Withdraw Permissions (V = View, E = Activate/Apply)</div>
+      <div class="tag" style="margin-bottom:8px;">Plan, Lock, Withdraw & Add Money Permissions (V = View, E = Edit)</div>
       <div class="perm-box">
         ${PLAN_PERMS.map(([k, lbl]) => `<div class="perm-item"><span>${lbl}</span><span class="row"><label><input type="checkbox" data-pv="${k}" />V</label><label><input type="checkbox" data-pe="${k}" />E</label></span></div>`).join("")}
       </div>
@@ -236,6 +264,43 @@ export async function initStaff() {
       </div>
     </div>
   `;
+
+  // All History টিক দিলে সবগুলো অটো টিক হবে
+  function bindAutoSelect(allKey, childKeys) {
+    const allV = permsHost.querySelector(`[data-pv="${allKey}"]`);
+    const allE = permsHost.querySelector(`[data-pe="${allKey}"]`);
+    if (allV) {
+      allV.addEventListener("change", () => {
+        const checked = allV.checked;
+        childKeys.forEach((ck) => {
+          const cv = permsHost.querySelector(`[data-pv="${ck}"]`);
+          if (cv) cv.checked = checked;
+          if (!checked) {
+            const ce = permsHost.querySelector(`[data-pe="${ck}"]`);
+            if (ce) ce.checked = false;
+          }
+        });
+        if (!checked && allE) allE.checked = false;
+      });
+    }
+    if (allE) {
+      allE.addEventListener("change", () => {
+        const checked = allE.checked;
+        if (checked && allV) allV.checked = true;
+        childKeys.forEach((ck) => {
+          const cv = permsHost.querySelector(`[data-pv="${ck}"]`);
+          const ce = permsHost.querySelector(`[data-pe="${ck}"]`);
+          if (checked && cv) cv.checked = true;
+          if (ce && (ck.endsWith("_pending") || ck.endsWith("_processing"))) {
+            ce.checked = checked;
+          }
+        });
+      });
+    }
+  }
+
+  bindAutoSelect("withdraw_all", WITHDRAW_CHILD_KEYS);
+  bindAutoSelect("addmoney_all", ADDMONEY_CHILD_KEYS);
 
   function applyPreset(roleKey) {
     const preset = ROLE_PRESETS[roleKey] || ROLE_PRESETS.moderator;
