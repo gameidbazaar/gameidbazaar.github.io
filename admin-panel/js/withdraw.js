@@ -1,7 +1,9 @@
-import { ctx, safeGet, dbUpdate, logAdminAction, USER_NODE } from "./firebase-init.js";
+import { ctx, auth, OWNER_UID, safeGet, dbUpdate, logAdminAction, USER_NODE } from "./firebase-init.js";
+import { getDatabase, ref, push, update } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
 const OUT_NODE = "user_money_out";
 const HISTORY_NODE = "user_history";
+const WD_HISTORY_NODE = "withdraw_history";
 
 const STATUS_FILTERS = ["All", "Pending...", "Processing...", "Complete", "Cancel"];
 
@@ -26,9 +28,49 @@ function formatNowDate() {
   return `${day}-${mon}-${year}  ${String(hours).padStart(2, "0")}:${mins} ${ampm}`;
 }
 
+function formatHistoryDate(isoOrNum) {
+  if (!isoOrNum) return "";
+  const d = new Date(isoOrNum);
+  if (Number.isNaN(d.getTime())) return String(isoOrNum);
+  try {
+    return d.toLocaleString("bn-BD", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit"
+    });
+  } catch (_) {
+    return d.toLocaleString();
+  }
+}
+
 function parseNum(val) {
   const n = Number(String(val ?? "0").replace(/[^0-9.-]/g, "").trim());
   return Number.isFinite(n) ? n : 0;
+}
+
+async function resolveActorInfo() {
+  const u = auth?.currentUser;
+  const uid = u?.uid || "";
+  const email = (u?.email || "").trim();
+  let profileName = "";
+
+  if (uid) {
+    try {
+      const prof = await safeGet(`admin_profiles/${uid}`);
+      profileName = String(prof?.name || "").trim();
+    } catch (_) {}
+  }
+
+  const fallbackFromEmail = email ? email.split("@")[0] : "";
+  const name =
+    profileName ||
+    String(u?.displayName || "").trim() ||
+    (uid === OWNER_UID || ctx.role === "owner" ? "Owner VIP" : fallbackFromEmail || "Admin");
+  const roleLabel = uid === OWNER_UID || ctx.role === "owner" ? "Owner" : "Staff";
+
+  return { uid, name, email: email || "ইমেইল নেই", roleLabel };
 }
 
 function statusStyle(status) {
@@ -147,6 +189,30 @@ function ensureWithdrawStyles() {
     .wd-btn-done { background: #059669; color: #ffffff; }
     .wd-btn-cancel { background: #dc2626; color: #ffffff; }
 
+    .wd-hist-box {
+      margin-top: 12px; padding-top: 10px; border-top: 1px solid #f1f5f9;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .wd-hist-title { font-size: 11px; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: .04em; }
+    .wd-hist-item {
+      background: #f8fafc; border: 1px solid #e2e8f0; border-left: 3px solid #0284c7;
+      border-radius: 10px; padding: 8px 10px;
+    }
+    .wd-hist-item.approve { border-left-color: #059669; }
+    .wd-hist-item.pending { border-left-color: #d97706; }
+    .wd-hist-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+    .wd-hist-actor { font-size: 12px; font-weight: 800; color: #0f172a; }
+    .wd-hist-email { font-size: 10.5px; color: #64748b; font-weight: 600; }
+    .wd-hist-badge {
+      font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 999px;
+      background: #e0f2fe; color: #0369a1;
+    }
+    .wd-hist-badge.approve { background: #dcfce7; color: #15803d; }
+    .wd-hist-badge.pending { background: #fef3c7; color: #b45309; }
+    .wd-hist-note { font-size: 12px; font-weight: 700; color: #1e293b; margin-top: 3px; }
+    .wd-hist-diff { font-size: 11px; color: #334155; margin-top: 3px; }
+    .wd-hist-time { font-size: 10px; color: #64748b; margin-top: 3px; }
+
     .wd-modal-backdrop {
       position: fixed; inset: 0; z-index: 10050;
       background: rgba(15, 23, 42, 0.55); backdrop-filter: blur(4px);
@@ -255,6 +321,75 @@ function openConfirmDialog({ type, item }) {
   });
 }
 
+async function appendWithdrawHistory(key, item, actionType, fromStatus, toStatus, extraNote = "") {
+  const actor = await resolveActorInfo();
+  const db = getDatabase();
+  const hKey = push(ref(db, `${WD_HISTORY_NODE}/${key}`)).key;
+  const entry = {
+    key: hKey,
+    at: new Date().toISOString(),
+    timestamp: Date.now(),
+    actionType,
+    fromStatus,
+    toStatus,
+    note: extraNote || `${actor.name} (${actor.email}) উত্তোলন ${toStatus} করেছেন`,
+    changes: [{ label: "Status", from: fromStatus || "-", to: toStatus || "-" }],
+    byUid: actor.uid,
+    byName: actor.name,
+    byEmail: actor.email,
+    byRole: actor.roleLabel
+  };
+
+  const prevHist = Array.isArray(item.history) ? item.history : [];
+  const nextHist = [...prevHist, entry];
+
+  await Promise.all([
+    update(ref(db, `${WD_HISTORY_NODE}/${key}/${hKey}`), entry),
+    dbUpdate(`${OUT_NODE}/${key}`, { history: nextHist, lastUpdatedBy: actor.name }),
+    dbUpdate(`${HISTORY_NODE}/${key}`, { history: nextHist, lastUpdatedBy: actor.name })
+  ]);
+
+  item.history = nextHist;
+  return actor;
+}
+
+function renderCardHistory(item, historyMap) {
+  const mapEntries = historyMap && typeof historyMap === "object" ? Object.values(historyMap) : [];
+  const arrEntries = Array.isArray(item.history) ? item.history : [];
+  const merged = [...arrEntries, ...mapEntries]
+    .filter((x) => x && typeof x === "object")
+    .sort((a, b) => Number(b?.timestamp || 0) - Number(a?.timestamp || 0))
+    .slice(0, 4);
+
+  if (!merged.length) {
+    return `<div class="wd-hist-box"><div class="wd-hist-title">Action History</div><div class="wd-hist-item"><div class="wd-hist-time">এখনো কোনো অ্যাডমিন অ্যাকশন হয়নি</div></div></div>`;
+  }
+
+  return `
+    <div class="wd-hist-box">
+      <div class="wd-hist-title">Action History (${merged.length})</div>
+      ${merged.map((h) => {
+        const tone = h.actionType === "complete" ? "approve" : (h.actionType === "cancel" || h.actionType === "pending") ? "pending" : "";
+        const badge = h.actionType === "complete" ? "Completed" : h.actionType === "cancel" ? "Cancelled" : h.actionType === "processing" ? "Processing" : "Updated";
+        return `
+          <div class="wd-hist-item ${tone}">
+            <div class="wd-hist-top">
+              <div>
+                <span class="wd-hist-actor">${esc(h.byName || "Admin")}</span>
+                ${h.byEmail ? `<span class="wd-hist-email"> • ${esc(h.byEmail)}</span>` : ""}
+              </div>
+              <span class="wd-hist-badge ${tone}">${esc(badge)}</span>
+            </div>
+            <div class="wd-hist-note">${esc(h.note || "")}</div>
+            ${(h.fromStatus || h.toStatus) ? `<div class="wd-hist-diff">Status: ${esc(h.fromStatus || "-")} → <b>${esc(h.toStatus || "-")}</b></div>` : ""}
+            <div class="wd-hist-time">🕒 ${esc(formatHistoryDate(h.at || h.timestamp))}</div>
+          </div>
+        `;
+      }).join("")}
+    </div>
+  `;
+}
+
 export async function initWithdraw() {
   ensureWithdrawStyles();
   const box = document.getElementById("withdrawBox");
@@ -273,6 +408,7 @@ export async function initWithdraw() {
   let activeFilter = allowedFilters[0];
   let queryText = "";
   let allRows = [];
+  let allHistMap = {};
 
   function renderListOnly() {
     const listEl = box.querySelector("#wdListContainer");
@@ -342,6 +478,7 @@ export async function initWithdraw() {
             <span class="wd-date">${esc(item.date || "-")}</span>
           </div>
           ${actionHtml}
+          ${renderCardHistory(item, allHistMap[itemKey])}
         </div>
       `;
     }).join("") : `<div class="msg">কোনো রিকোয়েস্ট নেই।</div>`;
@@ -360,13 +497,20 @@ export async function initWithdraw() {
         const item = allRows.find((r) => String(r.Key || r.key) === key);
         if (!item) return;
         btn.disabled = true;
+        const prevStatus = String(item.Status || "Pending...");
         const nowDate = formatNowDate();
         const patch = { Status: "Processing...", date: nowDate };
         await Promise.all([
           dbUpdate(`${OUT_NODE}/${key}`, patch),
           dbUpdate(`${HISTORY_NODE}/${key}`, patch)
         ]);
-        await logAdminAction("withdraw_processing", key, { uid: item.Uid || "", amount: item.Amount || 0 });
+        const actor = await appendWithdrawHistory(key, item, "processing", prevStatus, "Processing...");
+        await logAdminAction("withdraw_processing", key, {
+          uid: item.Uid || "",
+          amount: item.Amount || 0,
+          byName: actor.name,
+          byEmail: actor.email
+        });
         showToast("প্রসেসিং শুরু হয়েছে", "success");
         await render();
       };
@@ -381,6 +525,7 @@ export async function initWithdraw() {
         if (!ok) return;
 
         btn.disabled = true;
+        const prevStatus = String(item.Status || "Processing...");
         const uid = String(item.Uid || "");
         const amount = String(item.Amount ?? "0");
         const nowDate = formatNowDate();
@@ -402,7 +547,13 @@ export async function initWithdraw() {
         }
 
         await Promise.all(updates);
-        await logAdminAction("withdraw_complete", key, { uid, amount });
+        const actor = await appendWithdrawHistory(key, item, "complete", prevStatus, "Complete");
+        await logAdminAction("withdraw_complete", key, {
+          uid,
+          amount,
+          byName: actor.name,
+          byEmail: actor.email
+        });
         showToast("উত্তোলন সফল হয়েছে", "success");
         await render();
       };
@@ -417,6 +568,7 @@ export async function initWithdraw() {
         if (!ok) return;
 
         btn.disabled = true;
+        const prevStatus = String(item.Status || "Processing...");
         const uid = String(item.Uid || "");
         const amount = String(item.Amount ?? "0");
         const nowDate = formatNowDate();
@@ -436,7 +588,13 @@ export async function initWithdraw() {
         }
 
         await Promise.all(updates);
-        await logAdminAction("withdraw_cancel", key, { uid, amount });
+        const actor = await appendWithdrawHistory(key, item, "cancel", prevStatus, "Cancel");
+        await logAdminAction("withdraw_cancel", key, {
+          uid,
+          amount,
+          byName: actor.name,
+          byEmail: actor.email
+        });
         showToast("উত্তোলন বাতিল হয়েছে", "warn");
         await render();
       };
@@ -444,8 +602,12 @@ export async function initWithdraw() {
   }
 
   async function render() {
-    const raw = (await safeGet(OUT_NODE)) || {};
-    allRows = Object.entries(raw)
+    const [raw, histRaw] = await Promise.all([
+      safeGet(OUT_NODE),
+      safeGet(WD_HISTORY_NODE)
+    ]);
+    allHistMap = histRaw || {};
+    allRows = Object.entries(raw || {})
       .map(([k, v]) => ({ key: k, ...(v && typeof v === "object" ? v : {}) }))
       .filter((item) => canViewStatus(item.Status || "Pending..."));
 
