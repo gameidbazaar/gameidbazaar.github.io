@@ -113,6 +113,19 @@ const loginView = document.getElementById("loginView");
 const appView = document.getElementById("appView");
 const roleBadge = document.getElementById("roleBadge");
 
+const drawer = document.getElementById("sidebarDrawer");
+const navBackdrop = document.getElementById("navBackdrop");
+
+function setDrawer(open) {
+  drawer?.classList.toggle("open", open);
+  navBackdrop?.classList.toggle("hidden", !open);
+  document.body.classList.toggle("nav-open", open);
+}
+
+document.getElementById("menuToggleBtn")?.addEventListener("click", () => setDrawer(true));
+document.getElementById("closeSidebarBtn")?.addEventListener("click", () => setDrawer(false));
+navBackdrop?.addEventListener("click", () => setDrawer(false));
+
 let lastLoggedSessionUid = null;
 
 function resetCtx() {
@@ -126,6 +139,7 @@ function resetCtx() {
   ctx.planPerms = {};
   ctx.users = {};
   lastLoggedSessionUid = null;
+  setDrawer(false);
 }
 
 function showLogin(msg = "") {
@@ -147,6 +161,10 @@ function activateTab(tabName) {
   document.querySelectorAll(".tab").forEach((t) => t.classList.add("hidden"));
   document.getElementById(`tab-${finalTab}`)?.classList.remove("hidden");
   localStorage.setItem(TAB_KEY, finalTab);
+
+  const tabLabel = document.getElementById("activeTabLabel");
+  if (tabLabel) tabLabel.textContent = targetBtn.textContent.trim();
+  setDrawer(false);
 }
 
 document.querySelectorAll(".nav[data-tab]").forEach((btn) => {
@@ -176,8 +194,25 @@ if (logoutBtn) {
   logoutBtn.onclick = async () => {
     await logAdminAction("logout", ctx.uid || "");
     localStorage.removeItem(TAB_KEY);
+    setDrawer(false);
     if (auth) await signOut(auth);
   };
+}
+
+function applyVipIdentity(roleVal, prof, email) {
+  const displayName = prof?.name || email || "Admin Account";
+  const controlText = roleVal === "owner" ? "VIP Owner Control" : `Control by ${ROLE_LABELS[roleVal]}`;
+
+  const setText = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = val;
+  };
+
+  setText("vipControlBy", controlText);
+  setText("vipName", displayName);
+  setText("vipEmail", email || "");
+  setText("topbarControlLabel", controlText);
+  setText("topbarIdentity", `${displayName} • ${email || ""}`);
 }
 
 if (auth) {
@@ -207,13 +242,14 @@ if (auth) {
         return;
       }
 
-      const [permsObj, fieldPerms, switchPerms, planPerms] = roleVal === "owner"
-        ? [{}, {}, {}, {}]
+      const [permsObj, fieldPerms, switchPerms, planPerms, prof] = roleVal === "owner"
+        ? [{}, {}, {}, {}, { name: "Owner VIP" }]
         : await Promise.all([
             safeGet(`admin_permissions/${user.uid}`),
             safeGet(`admin_field_permissions/${user.uid}`),
             safeGet(`admin_switch_permissions/${user.uid}`),
-            safeGet(`admin_plan_permissions/${user.uid}`)
+            safeGet(`admin_plan_permissions/${user.uid}`),
+            safeGet(`admin_profiles/${user.uid}`)
           ]);
 
       ctx.uid = user.uid;
@@ -227,6 +263,7 @@ if (auth) {
 
       document.body.classList.toggle("theme-owner", roleVal === "owner");
       if (roleBadge) roleBadge.textContent = ROLE_LABELS[roleVal];
+      applyVipIdentity(roleVal, prof || {}, ctx.email);
 
       document.querySelectorAll("[data-perm]").forEach((el) => {
         el.classList.toggle("hidden", !canMod(el.dataset.perm));
