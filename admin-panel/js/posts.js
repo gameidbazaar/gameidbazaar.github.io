@@ -35,6 +35,19 @@ function resolveBadgeUrl(badgeCode, badgeAssets) {
   return "";
 }
 
+function resolveUserInfo(uid, usersMap, fallbackName = "User", fallbackAvatar = DEFAULT_AVATAR) {
+  const cleanUid = String(uid || "").trim();
+  const u = usersMap[cleanUid] || {};
+  const name = (
+    `${u["First Name"] || u["Frist Name"] || ""} ${u["Last Name"] || ""}`.trim() ||
+    fallbackName ||
+    "User"
+  );
+  const avatar = String(u["Profile"] || "").trim() || fallbackAvatar || DEFAULT_AVATAR;
+  const rawBadge = u["Verified Badge"] || u["verified_badge"] || u["badge"] || u["Badge"] || "";
+  return { uid: cleanUid, name, avatar, rawBadge };
+}
+
 function getEngagementMeta(views, likes, comments) {
   const v = Math.max(0, Number(views) || 0);
   const totalEng = Math.max(0, Number(likes) || 0) + Math.max(0, Number(comments) || 0);
@@ -47,6 +60,32 @@ function getEngagementMeta(views, likes, comments) {
   if (ratio >= 15 || v >= 500) return { pct, label: "উচ্চ বৃদ্ধি (+)", tone: "high" };
   if (ratio >= 5 || v >= 100) return { pct, label: "স্থিতিশীল (+)", tone: "mid" };
   return { pct, label: "ধীর গতি", tone: "low" };
+}
+
+function extractUidList(node) {
+  if (!node || typeof node !== "object") return [];
+  return Object.entries(node)
+    .filter(([k, v]) => k && v !== false && v !== null && String(v).toLowerCase() !== "false")
+    .map(([k]) => String(k).trim());
+}
+
+function extractCommentsList(postObj, legacyNode) {
+  const merged = {};
+  if (legacyNode && typeof legacyNode === "object") {
+    Object.entries(legacyNode).forEach(([k, v]) => {
+      if (v && typeof v === "object" && String(v.comment || "").trim()) {
+        merged[k] = { id: k, ...v, _source: "legacy" };
+      }
+    });
+  }
+  if (postObj?.comments && typeof postObj.comments === "object") {
+    Object.entries(postObj.comments).forEach(([k, v]) => {
+      if (v && typeof v === "object" && String(v.comment || "").trim()) {
+        merged[k] = { id: k, ...v, _source: "primary" };
+      }
+    });
+  }
+  return Object.values(merged).sort((a, b) => (Number(a.timestamp || 0) - Number(b.timestamp || 0)));
 }
 
 function showToast(message, type = "success") {
@@ -110,7 +149,7 @@ function injectPostStyles() {
     }
     .ap-tab.active { background: #0f172a; border-color: #0f172a; color: #fff; }
     .ap-grid {
-      display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 18px;
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 18px;
     }
     .ap-card {
       background: #fff; border: 1px solid #e2e8f0; border-radius: 18px; overflow: hidden;
@@ -156,12 +195,28 @@ function injectPostStyles() {
     .ap-trend-mid { background: #dbeafe; color: #1d4ed8; }
     .ap-trend-low { background: #fef3c7; color: #b45309; }
     .ap-trend-neutral { background: #e2e8f0; color: #475569; }
-    .ap-bar-track { height: 7px; background: #e2e8f0; border-radius: 999px; overflow: hidden; margin-bottom: 9px; }
+    .ap-bar-track { height: 7px; background: #e2e8f0; border-radius: 999px; overflow: hidden; margin-bottom: 10px; }
     .ap-bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #0284c7, #10b981); }
-    .ap-metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; text-align: center; }
-    .ap-metric { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 6px 4px; }
-    .ap-metric-num { font-size: 13px; font-weight: 800; color: #0f172a; }
-    .ap-metric-lbl { font-size: 10.5px; color: #64748b; font-weight: 600; }
+
+    .ap-eng-list { display: flex; flex-direction: column; gap: 7px; }
+    .ap-eng-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 7px 9px;
+    }
+    .ap-eng-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .ap-eng-stat { font-size: 12px; font-weight: 800; color: #0f172a; white-space: nowrap; }
+    .ap-avatar-stack { display: flex; align-items: center; }
+    .ap-mini-av {
+      width: 22px; height: 22px; border-radius: 999px; object-fit: cover;
+      border: 1.5px solid #fff; margin-left: -6px; background: #e2e8f0;
+    }
+    .ap-mini-av:first-child { margin-left: 0; }
+    .ap-view-link {
+      border: 1px solid #cbd5e1; background: #f8fafc; color: #0284c7;
+      font-size: 11px; font-weight: 800; padding: 3px 9px; border-radius: 999px;
+      cursor: pointer; white-space: nowrap; flex-shrink: 0;
+    }
+    .ap-view-link:hover { background: #e0f2fe; border-color: #7dd3fc; }
 
     .ap-status-row {
       padding: 9px 14px; display: flex; justify-content: space-between; align-items: center;
@@ -202,9 +257,9 @@ function injectPostStyles() {
     .ap-modal-body { padding: 16px 18px; overflow-y: auto; }
     .ap-modal-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
     .ap-field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 700; color: #334155; }
-    .ap-field input, .ap-field select {
+    .ap-field input, .ap-field select, .ap-field textarea {
       width: 100%; padding: 9px 11px; border-radius: 10px; border: 1px solid #cbd5e1;
-      background: #f8fafc; color: #0f172a; font-size: 13px;
+      background: #f8fafc; color: #0f172a; font-size: 13px; font-family: inherit;
     }
     .ap-field input[readonly] { background: #e2e8f0; color: #475569; cursor: not-allowed; }
     .ap-modal-foot {
@@ -214,6 +269,26 @@ function injectPostStyles() {
     .ap-confirm-text { margin: 0; font-size: 14px; color: #334155; line-height: 1.5; }
     .ap-hist-box { margin-top: 14px; border-top: 1px solid #e2e8f0; padding-top: 12px; }
     .ap-hist-item { font-size: 12px; color: #475569; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 10px; margin-bottom: 6px; }
+
+    .ap-user-row {
+      display: flex; align-items: center; gap: 10px; padding: 10px;
+      background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; margin-bottom: 8px;
+    }
+    .ap-user-av { width: 40px; height: 40px; border-radius: 999px; object-fit: cover; border: 1.5px solid #cbd5e1; flex-shrink: 0; }
+    .ap-user-info { flex: 1; min-width: 0; }
+    .ap-user-name { font-size: 13.5px; font-weight: 700; color: #0f172a; display: flex; align-items: center; gap: 5px; }
+    .ap-user-uid { font-size: 11.5px; color: #64748b; word-break: break-all; margin-top: 2px; }
+
+    .ap-cmt-item {
+      background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 10px 12px; margin-bottom: 9px;
+    }
+    .ap-cmt-item.reply { margin-left: 20px; background: #f5f3ff; border-color: #ddd6fe; }
+    .ap-cmt-head { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; }
+    .ap-cmt-text { font-size: 13px; color: #1e293b; line-height: 1.45; margin-bottom: 7px; }
+    .ap-cmt-acts { display: flex; gap: 8px; }
+    .ap-mini-btn {
+      border: none; border-radius: 7px; padding: 4px 10px; font-size: 11.5px; font-weight: 700; cursor: pointer; color: #fff;
+    }
 
     .ap-toast-host { position: fixed; top: 18px; right: 18px; z-index: 10080; display: flex; flex-direction: column; gap: 8px; }
     .ap-toast {
@@ -278,10 +353,165 @@ async function getCurrentPostPerms() {
   };
 }
 
+function openUsersListPopup(title, uids, usersMap, badgeAssets) {
+  const list = Array.isArray(uids) ? uids : [];
+  const backdrop = document.createElement("div");
+  backdrop.className = "ap-modal-backdrop";
+  backdrop.innerHTML = `
+    <div class="ap-modal-card" style="max-width:480px;">
+      <div class="ap-modal-head">
+        <h4>${esc(title)} (${list.length})</h4>
+        <button type="button" class="ap-modal-x" data-close="1">✕</button>
+      </div>
+      <div class="ap-modal-body">
+        ${list.length ? list.map((uId) => {
+          const info = resolveUserInfo(uId, usersMap);
+          const badgeUrl = resolveBadgeUrl(info.rawBadge, badgeAssets);
+          return `
+            <div class="ap-user-row">
+              <img class="ap-user-av" src="${esc(info.avatar)}" onerror="this.onerror=null;this.src='${DEFAULT_AVATAR}'" alt="" />
+              <div class="ap-user-info">
+                <div class="ap-user-name">
+                  <span>${esc(info.name)}</span>
+                  ${badgeUrl ? `<img class="ap-badge-img" src="${esc(badgeUrl)}" alt="" />` : ""}
+                </div>
+                <div class="ap-user-uid">UID: ${esc(info.uid)}</div>
+              </div>
+              <button type="button" class="ap-copy-btn" data-copy-uid="${esc(info.uid)}">কপি</button>
+            </div>
+          `;
+        }).join("") : `<p class="ap-confirm-text" style="text-align:center;">কোনো তথ্য পাওয়া যায় নি।</p>`}
+      </div>
+      <div class="ap-modal-foot">
+        <button type="button" class="ap-btn ap-btn-muted" data-close="1">বন্ধ করুন</button>
+      </div>
+    </div>
+  `;
+  const close = () => backdrop.remove();
+  backdrop.querySelectorAll("[data-close='1']").forEach((b) => { b.onclick = close; });
+  backdrop.addEventListener("click", (e) => { if (e.target === backdrop) close(); });
+  backdrop.querySelectorAll("[data-copy-uid]").forEach((btn) => {
+    btn.onclick = () => copyText(btn.dataset.copyUid, btn);
+  });
+  document.body.appendChild(backdrop);
+}
+
+function openCommentsPopup(postId, commentsList, usersMap, badgeAssets, onUpdated) {
+  const backdrop = document.createElement("div");
+  backdrop.className = "ap-modal-backdrop";
+
+  const renderInner = (items) => {
+    backdrop.innerHTML = `
+      <div class="ap-modal-card" style="max-width:560px;">
+        <div class="ap-modal-head">
+          <h4>কমেন্ট লিস্ট (${items.length})</h4>
+          <button type="button" class="ap-modal-x" data-close="1">✕</button>
+        </div>
+        <div class="ap-modal-body">
+          ${items.length ? items.map((c) => {
+            const info = resolveUserInfo(c.uid, usersMap, c.userName, c.userAvatar);
+            const badgeUrl = resolveBadgeUrl(c.userBadge || info.rawBadge, badgeAssets);
+            const isReply = Boolean(String(c.replyToName || "").trim());
+            return `
+              <div class="ap-cmt-item ${isReply ? "reply" : ""}" data-cid="${esc(c.id)}">
+                <div class="ap-cmt-head">
+                  <img class="ap-user-av" style="width:30px;height:30px;" src="${esc(info.avatar)}" onerror="this.onerror=null;this.src='${DEFAULT_AVATAR}'" alt="" />
+                  <div style="flex:1;min-width:0;">
+                    <div class="ap-user-name" style="font-size:12.5px;">
+                      <span>${esc(info.name)}</span>
+                      ${badgeUrl ? `<img class="ap-badge-img" src="${esc(badgeUrl)}" alt="" />` : ""}
+                      ${c.edited ? `<span style="font-size:10px;color:#64748b;">• সম্পাদিত</span>` : ""}
+                    </div>
+                    <div style="font-size:10.5px;color:#64748b;">UID: ${esc(info.uid || "-")}</div>
+                  </div>
+                </div>
+                ${isReply ? `<div style="font-size:11px;color:#7c3aed;font-weight:700;margin-bottom:3px;">↪ @${esc(c.replyToName)}-এর রিপ্লাই</div>` : ""}
+                <div class="ap-cmt-text" data-text-box="${esc(c.id)}">${esc(c.comment)}</div>
+                <div class="ap-cmt-acts">
+                  <button type="button" class="ap-mini-btn" style="background:#0284c7;" data-edit-cmt="${esc(c.id)}">এডিট</button>
+                  <button type="button" class="ap-mini-btn" style="background:#dc2626;" data-del-cmt="${esc(c.id)}">ডিলিট</button>
+                </div>
+              </div>
+            `;
+          }).join("") : `<p class="ap-confirm-text" style="text-align:center;">এই পোস্টে কোনো কমেন্ট নেই।</p>`}
+        </div>
+        <div class="ap-modal-foot">
+          <button type="button" class="ap-btn ap-btn-muted" data-close="1">বন্ধ করুন</button>
+        </div>
+      </div>
+    `;
+
+    backdrop.querySelectorAll("[data-close='1']").forEach((b) => { b.onclick = () => backdrop.remove(); });
+
+    backdrop.querySelectorAll("[data-edit-cmt]").forEach((btn) => {
+      btn.onclick = () => {
+        const cid = btn.dataset.editCmt;
+        const target = items.find((x) => String(x.id) === String(cid));
+        if (!target) return;
+        const boxEl = backdrop.querySelector(`[data-text-box="${CSS.escape(cid)}"]`);
+        if (!boxEl) return;
+        boxEl.innerHTML = `
+          <div class="ap-field">
+            <textarea rows="2" id="editCmtInput_${esc(cid)}">${esc(target.comment)}</textarea>
+            <div style="display:flex;gap:6px;margin-top:4px;">
+              <button type="button" class="ap-mini-btn" style="background:#059669;" data-save-cmt="${esc(cid)}">সেভ</button>
+              <button type="button" class="ap-mini-btn" style="background:#64748b;" data-cancel-cmt="1">বাতিল</button>
+            </div>
+          </div>
+        `;
+        boxEl.querySelector("[data-cancel-cmt]").onclick = () => renderInner(items);
+        boxEl.querySelector("[data-save-cmt]").onclick = async () => {
+          const nextText = boxEl.querySelector(`#editCmtInput_${CSS.escape(cid)}`).value.trim();
+          if (!nextText) return showToast("কমেন্ট খালি রাখা যাবে না", "warn");
+          const path = target._source === "legacy"
+            ? `post_comments/${postId}/${cid}`
+            : `Nxuri_Publish/${postId}/comments/${cid}`;
+          await dbUpdate(path, { comment: nextText, edited: true });
+          await logAdminAction("comment_edit", `${postId}/${cid}`);
+          target.comment = nextText;
+          target.edited = true;
+          showToast("কমেন্ট আপডেট করা হয়েছে");
+          renderInner(items);
+          if (onUpdated) onUpdated();
+        };
+      };
+    });
+
+    backdrop.querySelectorAll("[data-del-cmt]").forEach((btn) => {
+      btn.onclick = async () => {
+        const cid = btn.dataset.delCmt;
+        const ok = await openConfirmModal({
+          title: "কমেন্ট ডিলিট",
+          message: "আপনি কি নিশ্চিতভাবে এই কমেন্টটি ডিলিট করতে চান?",
+          confirmText: "ডিলিট করুন",
+          danger: true
+        });
+        if (!ok) return;
+        await Promise.all([
+          dbRemove(`Nxuri_Publish/${postId}/comments/${cid}`).catch(() => {}),
+          dbRemove(`post_comments/${postId}/${cid}`).catch(() => {})
+        ]);
+        await logAdminAction("comment_delete", `${postId}/${cid}`);
+        const nextItems = items.filter((x) => String(x.id) !== String(cid));
+        items = nextItems;
+        showToast("কমেন্ট ডিলিট করা সফল হয়েছে", "error");
+        renderInner(nextItems);
+        if (onUpdated) onUpdated();
+      };
+    });
+  };
+
+  backdrop.addEventListener("click", (e) => { if (e.target === backdrop) backdrop.remove(); });
+  renderInner([...commentsList]);
+  document.body.appendChild(backdrop);
+}
+
 function openManagePopup(id, p, onSave) {
   const history = Array.isArray(p.history) ? p.history : [];
   const approved = isApprovedStatus(p?.Nxuri_Status ?? p?.status);
   const uidVal = String(p?.Uid || p?.uid || "").trim();
+  const currentCat = String(p.Nxuri_Gm_Catagory || "ফ্রী ফায়ার").trim();
+  const currentRegion = String(p.Nxuri_Gm_region || "বাংলাদেশ").trim();
 
   const backdrop = document.createElement("div");
   backdrop.className = "ap-modal-backdrop";
@@ -315,7 +545,10 @@ function openManagePopup(id, p, onSave) {
             <input id="pmDiscount" value="${esc(p.Nxuri_Discount || "0")}" />
           </label>
           <label class="ap-field">গেম নাম
-            <input id="pmCat" value="${esc(p.Nxuri_Gm_Catagory || "")}" />
+            <select id="pmCat">
+              <option value="ফ্রী ফায়ার">ফ্রী ফায়ার</option>
+              <option value="পাবজি">পাবজি</option>
+            </select>
           </label>
           <label class="ap-field">আইডি নাম
             <input id="pmGmName" value="${esc(p.Nxuri_Gm_Name || "")}" />
@@ -327,7 +560,9 @@ function openManagePopup(id, p, onSave) {
             <input id="pmLevel" value="${esc(p.Nxuri_Gm_Level || "")}" />
           </label>
           <label class="ap-field">অঞ্চল
-            <input id="pmRegion" value="${esc(p.Nxuri_Gm_region || "")}" />
+            <select id="pmRegion">
+              <option value="বাংলাদেশ">বাংলাদেশ</option>
+            </select>
           </label>
           <label class="ap-field">ফোন নাম্বার
             <input id="pmPhone" value="${esc(p.Nxuri_Gm_phone || "")}" />
@@ -356,8 +591,9 @@ function openManagePopup(id, p, onSave) {
     </div>
   `;
 
-  const statusSel = backdrop.querySelector("#pmStatus");
-  statusSel.value = approved ? "true" : "Pending";
+  backdrop.querySelector("#pmStatus").value = approved ? "true" : "Pending";
+  backdrop.querySelector("#pmCat").value = currentCat === "পাবজি" ? "পাবজি" : "ফ্রী ফায়ার";
+  backdrop.querySelector("#pmRegion").value = currentRegion === "বাংলাদেশ" ? "বাংলাদেশ" : "বাংলাদেশ";
 
   const close = () => backdrop.remove();
   backdrop.querySelector("#pmCloseX").onclick = close;
@@ -365,7 +601,8 @@ function openManagePopup(id, p, onSave) {
   backdrop.addEventListener("click", (e) => { if (e.target === backdrop) close(); });
 
   backdrop.querySelector("#pmSave").onclick = async () => {
-    const nextStatus = statusSel.value;
+    const nextStatus = backdrop.querySelector("#pmStatus").value;
+    const nextCat = backdrop.querySelector("#pmCat").value;
     const nextHist = [
       ...history,
       { at: new Date().toISOString(), status: nextStatus, note: "অ্যাডমিন থেকে তথ্য পরিবর্তন" }
@@ -377,11 +614,12 @@ function openManagePopup(id, p, onSave) {
       Nxuri_Id_Title: backdrop.querySelector("#pmTitle").value.trim(),
       Nxuri_Gm_Price: backdrop.querySelector("#pmPrice").value.trim(),
       Nxuri_Discount: backdrop.querySelector("#pmDiscount").value.trim(),
-      Nxuri_Gm_Catagory: backdrop.querySelector("#pmCat").value.trim(),
+      Nxuri_Gm_Catagory: nextCat,
+      Nxuri_Cat: nextCat,
       Nxuri_Gm_Name: backdrop.querySelector("#pmGmName").value.trim(),
       Nxuri_Gm_Uid: backdrop.querySelector("#pmGmUid").value.trim(),
       Nxuri_Gm_Level: backdrop.querySelector("#pmLevel").value.trim(),
-      Nxuri_Gm_region: backdrop.querySelector("#pmRegion").value.trim(),
+      Nxuri_Gm_region: backdrop.querySelector("#pmRegion").value,
       Nxuri_Gm_phone: backdrop.querySelector("#pmPhone").value.trim(),
       Nxuri_Banner: backdrop.querySelector("#pmImg").value.trim(),
       Nxuri_Gm_Video: backdrop.querySelector("#pmVideo").value.trim(),
@@ -397,6 +635,19 @@ function openManagePopup(id, p, onSave) {
   document.body.appendChild(backdrop);
 }
 
+function renderMiniAvatars(uids, usersMap) {
+  const lastThree = (Array.isArray(uids) ? uids : []).slice(-3).reverse();
+  if (!lastThree.length) return "";
+  return `
+    <span class="ap-avatar-stack">
+      ${lastThree.map((uId) => {
+        const info = resolveUserInfo(uId, usersMap);
+        return `<img class="ap-mini-av" src="${esc(info.avatar)}" onerror="this.onerror=null;this.src='${DEFAULT_AVATAR}'" alt="" title="${esc(info.name)}" />`;
+      }).join("")}
+    </span>
+  `;
+}
+
 let activeFilter = "all";
 
 export async function initPosts() {
@@ -406,10 +657,13 @@ export async function initPosts() {
   if (!box) return;
   if (editor) editor.classList.add("hidden");
 
-  const [postsRaw, usersRaw, badgeRaw, perms] = await Promise.all([
+  const [postsRaw, usersRaw, badgeRaw, likesAllRaw, viewsAllRaw, legacyCommentsAllRaw, perms] = await Promise.all([
     safeGet("Nxuri_Publish"),
     safeGet("ibasu customer app"),
     safeGet("Verified_Badge_73"),
+    safeGet("post_likes"),
+    safeGet("post_views"),
+    safeGet("post_comments"),
     getCurrentPostPerms()
   ]);
 
@@ -422,6 +676,9 @@ export async function initPosts() {
 
   const posts = postsRaw || {};
   const users = usersRaw || {};
+  const likesAll = likesAllRaw || {};
+  const viewsAll = viewsAllRaw || {};
+  const legacyCommentsAll = legacyCommentsAllRaw || {};
   const entries = Object.entries(posts).reverse();
 
   if (activeFilter === "all" && !perms.allView) {
@@ -450,14 +707,8 @@ export async function initPosts() {
 
   const cardsHtml = filteredEntries.length ? filteredEntries.map(([id, p]) => {
     const sellerUid = String(p?.Uid || p?.uid || "").trim();
-    const u = users[sellerUid] || {};
-    const sellerName = (
-      `${u["First Name"] || u["Frist Name"] || ""} ${u["Last Name"] || ""}`.trim() ||
-      p?.Nxuri_User_Name || "User"
-    );
-    const sellerAvatar = u["Profile"] || p?.Nxuri_Profile_User || DEFAULT_AVATAR;
-    const rawBadge = u["Verified Badge"] || u["verified_badge"] || u["badge"] || u["Badge"] || "";
-    const badgeUrl = resolveBadgeUrl(rawBadge, badgeAssets);
+    const sellerInfo = resolveUserInfo(sellerUid, users, p?.Nxuri_User_Name, p?.Nxuri_Profile_User);
+    const badgeUrl = resolveBadgeUrl(sellerInfo.rawBadge, badgeAssets);
 
     const banner = p?.Nxuri_Banner || p?.image || p?.Image || p?.img || p?.photo || "";
     const videoUrl = String(p?.Nxuri_Gm_Video || "").trim();
@@ -465,7 +716,7 @@ export async function initPosts() {
     const category = p?.Nxuri_Gm_Catagory || "-";
     const gmName = p?.Nxuri_Gm_Name || "-";
     const gmUid = String(p?.Nxuri_Gm_Uid || "").trim();
-    const phone = String(p?.Nxuri_Gm_phone || u["Number"] || "").trim();
+    const phone = String(p?.Nxuri_Gm_phone || users[sellerUid]?.["Number"] || "").trim();
     const region = p?.Nxuri_Gm_region || "-";
     const level = p?.Nxuri_Gm_Level || "0";
     const postTime = p?.["Post Time"] || (p?.updatedAt ? new Date(p.updatedAt).toLocaleString() : "-");
@@ -474,9 +725,14 @@ export async function initPosts() {
     const rawDisc = Math.max(0, Math.min(rawPrice, Number(p?.Nxuri_Discount || 0) || 0));
     const finalPrice = Math.max(0, Math.floor(rawPrice - rawDisc));
 
-    const viewCount = Number(p?.view || 0) || 0;
-    const likeCount = Number(p?.like || 0) || 0;
-    const cmtCount = p?.comments && typeof p.comments === "object" ? Object.keys(p.comments).length : 0;
+    const likeUids = extractUidList(likesAll[id]);
+    const viewUids = extractUidList(viewsAll[id]?.users);
+    const commentsList = extractCommentsList(p, legacyCommentsAll[id]);
+    const commentUids = commentsList.map((c) => c.uid).filter(Boolean);
+
+    const viewCount = Math.max(Number(p?.view || 0) || 0, viewUids.length);
+    const likeCount = Math.max(Number(p?.like || 0) || 0, likeUids.length);
+    const cmtCount = commentsList.length;
     const eng = getEngagementMeta(viewCount, likeCount, cmtCount);
 
     const approved = isApprovedStatus(p?.Nxuri_Status ?? p?.status);
@@ -485,10 +741,10 @@ export async function initPosts() {
     return `
       <div class="ap-card">
         <div class="ap-header">
-          <img class="ap-avatar" src="${esc(sellerAvatar)}" onerror="this.onerror=null;this.src='${DEFAULT_AVATAR}'" alt="" />
+          <img class="ap-avatar" src="${esc(sellerInfo.avatar)}" onerror="this.onerror=null;this.src='${DEFAULT_AVATAR}'" alt="" />
           <div class="ap-meta">
             <div class="ap-name-row">
-              <span>${esc(sellerName)}</span>
+              <span>${esc(sellerInfo.name)}</span>
               ${badgeUrl ? `<img class="ap-badge-img" src="${esc(badgeUrl)}" alt="" />` : ""}
             </div>
             <div class="ap-date">📅 ${esc(postTime)}</div>
@@ -549,18 +805,28 @@ export async function initPosts() {
           <div class="ap-bar-track">
             <div class="ap-bar-fill" style="width:${eng.pct}%;"></div>
           </div>
-          <div class="ap-metrics">
-            <div class="ap-metric">
-              <div class="ap-metric-num">${formatCompact(viewCount)}</div>
-              <div class="ap-metric-lbl">ভিউ</div>
+
+          <div class="ap-eng-list">
+            <div class="ap-eng-row">
+              <div class="ap-eng-left">
+                ${renderMiniAvatars(viewUids, users)}
+                <span class="ap-eng-stat">👁️ ${formatCompact(viewCount)} ভিউ</span>
+              </div>
+              <button type="button" class="ap-view-link" data-open-views="${esc(id)}">ভিউ →</button>
             </div>
-            <div class="ap-metric">
-              <div class="ap-metric-num">${formatCompact(cmtCount)}</div>
-              <div class="ap-metric-lbl">কমেন্ট</div>
+            <div class="ap-eng-row">
+              <div class="ap-eng-left">
+                ${renderMiniAvatars(likeUids, users)}
+                <span class="ap-eng-stat">❤️ ${formatCompact(likeCount)} লাইক</span>
+              </div>
+              <button type="button" class="ap-view-link" data-open-likes="${esc(id)}">ভিউ →</button>
             </div>
-            <div class="ap-metric">
-              <div class="ap-metric-num">${formatCompact(likeCount)}</div>
-              <div class="ap-metric-lbl">লাইক</div>
+            <div class="ap-eng-row">
+              <div class="ap-eng-left">
+                ${renderMiniAvatars(commentUids, users)}
+                <span class="ap-eng-stat">💬 ${formatCompact(cmtCount)} কমেন্ট</span>
+              </div>
+              <button type="button" class="ap-view-link" data-open-cmts="${esc(id)}">ভিউ →</button>
             </div>
           </div>
         </div>
@@ -599,6 +865,28 @@ export async function initPosts() {
     btn.onclick = () => copyText(btn.dataset.copy, btn);
   });
 
+  box.querySelectorAll("[data-open-views]").forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.dataset.openViews;
+      openUsersListPopup("যারা এই পোস্ট দেখেছেন", extractUidList(viewsAll[id]?.users), users, badgeAssets);
+    };
+  });
+
+  box.querySelectorAll("[data-open-likes]").forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.dataset.openLikes;
+      openUsersListPopup("যারা লাইক করেছেন", extractUidList(likesAll[id]), users, badgeAssets);
+    };
+  });
+
+  box.querySelectorAll("[data-open-cmts]").forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.dataset.openCmts;
+      const list = extractCommentsList(posts[id], legacyCommentsAll[id]);
+      openCommentsPopup(id, list, users, badgeAssets, () => initPosts());
+    };
+  });
+
   box.querySelectorAll("[data-p-approve]").forEach((btn) => {
     btn.onclick = async () => {
       const id = btn.dataset.pApprove;
@@ -635,7 +923,12 @@ export async function initPosts() {
         danger: true
       });
       if (!ok) return;
-      await dbRemove(`Nxuri_Publish/${id}`);
+      await Promise.all([
+        dbRemove(`Nxuri_Publish/${id}`),
+        dbRemove(`post_likes/${id}`).catch(() => {}),
+        dbRemove(`post_views/${id}`).catch(() => {}),
+        dbRemove(`post_comments/${id}`).catch(() => {})
+      ]);
       await logAdminAction("post_delete", id);
       showToast("পোস্ট ডিলিট করা সফল হয়েছে", "error");
       initPosts();
