@@ -48,12 +48,134 @@ const BADGE_LABELS = {
 let activeUid = null;
 let planBuy = {};
 let searchMode = "email";
+let countdownTimer = null;
+
+function ensureUiShell() {
+  if (!document.getElementById("userModalBackdrop")) {
+    const backdrop = document.createElement("div");
+    backdrop.id = "userModalBackdrop";
+    backdrop.className = "u-modal-backdrop hidden";
+    backdrop.innerHTML = `
+      <div class="u-modal-sheet" role="dialog" aria-modal="true">
+        <div id="inspector" class="u-modal-body"></div>
+      </div>
+    `;
+    document.body.appendChild(backdrop);
+
+    backdrop.addEventListener("click", (e) => {
+      if (e.target === backdrop) closeModal();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !backdrop.classList.contains("hidden")) closeModal();
+    });
+  }
+
+  if (!document.getElementById("customDialogBackdrop")) {
+    const dlg = document.createElement("div");
+    dlg.id = "customDialogBackdrop";
+    dlg.className = "u-dialog-backdrop hidden";
+    dlg.innerHTML = `
+      <div class="u-dialog-card">
+        <div id="dlgTitle" class="u-dialog-title">Edit Field</div>
+        <div id="dlgSub" class="u-dialog-sub"></div>
+        <div id="dlgFieldWrap" class="mt-10"></div>
+        <div class="row end mt-12" style="gap:8px;">
+          <button id="dlgCancelBtn" class="sec sm">বাতিল</button>
+          <button id="dlgConfirmBtn" class="ok sm">সেভ করুন</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(dlg);
+  }
+
+  if (!document.getElementById("toastHost")) {
+    const toast = document.createElement("div");
+    toast.id = "toastHost";
+    toast.className = "u-toast-host";
+    document.body.appendChild(toast);
+  }
+}
+
+function showToast(msg, tone = "info") {
+  ensureUiShell();
+  const host = document.getElementById("toastHost");
+  const item = document.createElement("div");
+  item.className = `u-toast u-toast-${tone}`;
+  item.textContent = msg;
+  host.appendChild(item);
+  setTimeout(() => item.classList.add("show"), 10);
+  setTimeout(() => {
+    item.classList.remove("show");
+    setTimeout(() => item.remove(), 250);
+  }, 2800);
+}
+
+function openCustomDialog({ title, subtitle = "", value = "", type = "text", confirmText = "সেভ করুন", isDanger = false, onlyConfirm = false }) {
+  ensureUiShell();
+  return new Promise((resolve) => {
+    const backdrop = document.getElementById("customDialogBackdrop");
+    const titleEl = document.getElementById("dlgTitle");
+    const subEl = document.getElementById("dlgSub");
+    const wrapEl = document.getElementById("dlgFieldWrap");
+    const cancelBtn = document.getElementById("dlgCancelBtn");
+    const confirmBtn = document.getElementById("dlgConfirmBtn");
+
+    titleEl.textContent = title;
+    subEl.textContent = subtitle;
+    cancelBtn.classList.toggle("hidden", onlyConfirm);
+    confirmBtn.textContent = confirmText;
+    confirmBtn.className = `${isDanger ? "bad" : "ok"} sm`;
+
+    if (type === "confirm-only") {
+      wrapEl.innerHTML = "";
+    } else {
+      const inputType = type === "number" ? "number" : type === "date" ? "date" : "text";
+      wrapEl.innerHTML = `<input id="dlgInput" class="u-dialog-input" type="${inputType}" value="${String(value ?? "").replace(/"/g, "&quot;")}" />`;
+    }
+
+    backdrop.classList.remove("hidden");
+    const inputEl = document.getElementById("dlgInput");
+    if (inputEl) {
+      inputEl.focus();
+      inputEl.select?.();
+    }
+
+    const cleanup = (result) => {
+      backdrop.classList.add("hidden");
+      cancelBtn.onclick = null;
+      confirmBtn.onclick = null;
+      resolve(result);
+    };
+
+    cancelBtn.onclick = () => cleanup(null);
+    confirmBtn.onclick = () => {
+      if (type === "confirm-only") return cleanup(true);
+      cleanup(inputEl ? inputEl.value : "");
+    };
+    inputEl?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") confirmBtn.click();
+      if (e.key === "Escape") cancelBtn.click();
+    });
+  });
+}
+
+function closeModal() {
+  if (countdownTimer) {
+    clearInterval(countdownTimer);
+    countdownTimer = null;
+  }
+  const backdrop = document.getElementById("userModalBackdrop");
+  const inspEl = document.getElementById("inspector");
+  backdrop?.classList.add("hidden");
+  inspEl?.classList.add("hidden");
+  document.body.classList.remove("u-modal-open");
+}
 
 function badgeSvgDataUri(color) {
   const palette = {
-    blue: "#38BDF8",
-    green: "#34D399",
-    red: "#F87171"
+    blue: "#0EA5E9",
+    green: "#10B981",
+    red: "#EF4444"
   };
   const fill = palette[String(color || "").toLowerCase()];
   if (!fill) return "";
@@ -110,9 +232,11 @@ async function pushHistory(uid, hold, trxId, amount, status) {
 }
 
 export async function initUsers() {
+  ensureUiShell();
   planBuy = (await safeGet(`${PLAN_NODE}/buy`)) || {};
   const listEl = document.getElementById("userListBox");
   const inspEl = document.getElementById("inspector");
+  const backdrop = document.getElementById("userModalBackdrop");
   const sEmail = document.getElementById("searchEmail");
   const sUid = document.getElementById("searchUid");
   const swapBtn = document.getElementById("swapBtn");
@@ -137,8 +261,14 @@ export async function initUsers() {
       const susp = String(u?.Suspension) === "true";
       const name = `${u?.["Frist Name"] || ""} ${u?.["Last Name"] || ""}`.trim() || uid;
       const badgeHtml = renderBadgeIcon(u?.["Verified Badge"], 16);
-      return `<div class="subbox" data-open-uid="${uid}" style="cursor:pointer;">
-        <div><b>${name} ${badgeHtml}</b><div class="muted">${u?.Email || ""} • UID: ${uid}</div></div>
+      return `<div class="subbox u-user-row" data-open-uid="${uid}">
+        <div class="row" style="gap:12px;">
+          <img src="${u.Profile || "../assets/profile_user.png"}" class="u-avatar-sm" alt="" />
+          <div>
+            <b>${name} ${badgeHtml}</b>
+            <div class="muted">${u?.Email || ""} • UID: ${uid}</div>
+          </div>
+        </div>
         <span class="tag">${susp ? "Suspended" : "Active"}</span>
       </div>`;
     }).join("") || "<div class='msg'>কোনো ইউজার পাওয়া যায়নি।</div>";
@@ -177,12 +307,12 @@ export async function initUsers() {
       const visibleItems = items.filter(([k]) => canView(k));
       if (!visibleItems.length) return "";
       return `
-        <div class="card">
+        <div class="card u-light-card">
           <div class="tag" style="margin-bottom:8px;">${title}</div>
           ${visibleItems.map(([k, lbl, type]) => {
             const editable = canEdit(k);
             const val = u[k] ?? "";
-            return `<div class="subbox">
+            return `<div class="subbox u-light-subbox">
               <div><div class="muted">${lbl}</div><b>${val || "-"}</b></div>
               ${editable ? `<button class="sm" data-edit-field="${k}" data-edit-type="${type}">Edit</button>` : ""}
             </div>`;
@@ -196,11 +326,11 @@ export async function initUsers() {
     const activityCard = groupHtml("ACTIVITY, COUNTERS & LIMITS", FIELD_KEYS.slice(13, 24));
 
     const badgeCardHtml = showBadgeBox ? `
-      <div class="card">
+      <div class="card u-light-card">
         <div class="tag" style="margin-bottom:8px;">BADGE SUBSCRIPTION (7D / 30D / 365D)</div>
         <div class="row" style="gap:8px;align-items:center;">
           ${renderBadgeIcon(badgeCur, 22)}
-          <div class="muted">${
+          <div class="muted" data-live-timer="badge">${
             badgeCur !== "false" && bExp > Date.now()
               ? `Active: ${BADGE_LABELS[badgeCur] || badgeCur} (${PLAN_LABELS[u["Badge Plan"]] || u["Badge Plan"] || "Plan"}) • ${formatCountdown(bExp)}`
               : (badgeCur !== "false" ? `${BADGE_LABELS[badgeCur] || badgeCur} • No active timer` : "No active badge")
@@ -220,14 +350,14 @@ export async function initUsers() {
               <option value="yearly">Yearly (1 Years Plan)</option>
             </select>
           </div>
-          <button id="applyBadgeBtn" class="ok mt-10" style="width:100%;padding:12px 16px;font-weight:700;">Apply Badge Subscription</button>
+          <button id="applyBadgeBtn" class="ok mt-10 u-btn-full">Apply Badge Subscription</button>
         ` : ""}
       </div>` : "";
 
     const creatorCardHtml = showCreatorBox ? `
-      <div class="card">
+      <div class="card u-light-card">
         <div class="tag" style="margin-bottom:8px;">CREATOR SUBSCRIPTION (7D / 30D / 365D)</div>
-        <div class="muted">${
+        <div class="muted" data-live-timer="creator">${
           creatorCur === "true" && cExp > Date.now()
             ? `Creator Active (${PLAN_LABELS[u["Creator Plan"]] || u["Creator Plan"] || "Plan"}) • ${formatCountdown(cExp)}`
             : (creatorCur === "true" ? "Creator Active (Permanent)" : "Creator Plan: Inactive")
@@ -240,55 +370,55 @@ export async function initUsers() {
               <option value="yearly">Yearly (1 Years Plan)</option>
             </select>
           </div>
-          <button id="applyCreatorBtn" class="ok mt-10" style="width:100%;padding:12px 16px;font-weight:700;border-radius:10px;background:linear-gradient(135deg,#059669,#10b981);color:#fff;">Activate Creator Plan</button>
+          <button id="applyCreatorBtn" class="ok mt-10 u-btn-full u-btn-creator">Activate Creator Plan</button>
         ` : ""}
       </div>` : "";
 
     const withdrawLockCardHtml = showWithdrawLockBox ? `
-      <div class="card">
+      <div class="card u-light-card">
         <div class="tag" style="margin-bottom:8px;">WITHDRAW LOCK TIMER (16 DAYS)</div>
-        <div class="msg" style="margin-top:0;">${
+        <div class="msg" style="margin-top:0;" data-live-timer="lock">${
           lockCur === "false" && lExp > Date.now()
             ? `Withdraw Locked (16d Timer) • ${formatCountdown(lExp)}`
             : (lockCur === "false" ? "Withdraw Locked (Manual)" : "Status: Unlocked")
         }</div>
         ${editWithdrawLockBox ? `
-          <button id="lock16Btn" class="bad mt-10" style="width:100%;padding:12px 16px;font-weight:700;border-radius:10px;">🔒 Withdraw Lock Now (16 Days)</button>
+          <button id="lock16Btn" class="bad mt-10 u-btn-full">🔒 Withdraw Lock Now (16 Days)</button>
         ` : ""}
       </div>` : "";
 
     const subGridCards = [badgeCardHtml, creatorCardHtml, withdrawLockCardHtml].filter(Boolean);
 
+    backdrop.classList.remove("hidden");
     inspEl.classList.remove("hidden");
+    document.body.classList.add("u-modal-open");
+    backdrop.scrollTop = 0;
+
     inspEl.innerHTML = `
-      <div class="card">
-        <div class="row between">
-          <div class="row">
-            <img src="${u.Profile || "../assets/profile_user.png"}" style="width:56px;height:56px;border-radius:50%;object-fit:cover;" alt="" />
-            <div>
-              <b>${`${u["Frist Name"] || ""} ${u["Last Name"] || ""}`.trim() || uid} ${renderBadgeIcon(badgeCur, 18)}</b>
-              <div class="muted" id="copyUidBtn" style="cursor:pointer;">UID: ${uid} (Copy)</div>
-            </div>
-          </div>
-          <div class="row">
-            <button id="closeInspBtn" class="sec sm">বন্ধ</button>
+      <div class="u-modal-sticky-header">
+        <div class="row">
+          <img src="${u.Profile || "../assets/profile_user.png"}" class="u-avatar-lg" alt="" />
+          <div>
+            <b>${`${u["Frist Name"] || ""} ${u["Last Name"] || ""}`.trim() || uid} ${renderBadgeIcon(badgeCur, 18)}</b>
+            <div class="muted" id="copyUidBtn" style="cursor:pointer;">UID: ${uid} (Copy)</div>
           </div>
         </div>
+        <button id="closeInspBtn" class="sec sm">বন্ধ করুন</button>
       </div>
 
-      ${(walletCard || identityCard) ? `<div class="grid2">${walletCard}${identityCard}</div>` : ""}
-      ${(profileCard || activityCard) ? `<div class="grid2">${profileCard}${activityCard}</div>` : ""}
+      ${(walletCard || identityCard) ? `<div class="grid2 mt-12">${walletCard}${identityCard}</div>` : ""}
+      ${(profileCard || activityCard) ? `<div class="grid2 mt-12">${profileCard}${activityCard}</div>` : ""}
 
-      ${subGridCards.length ? `<div class="grid2">${subGridCards.join("")}</div>` : ""}
+      ${subGridCards.length ? `<div class="grid2 mt-12">${subGridCards.join("")}</div>` : ""}
 
-      <div class="card">
+      <div class="card u-light-card mt-12">
         <div class="tag" style="margin-bottom:8px;">QUICK ACCESS TOGGLES (13 SWITCHES)</div>
         <div class="grid2">
           ${SWITCHES.map(([key, label, onVal, offVal]) => {
             const cur = String(u[key] ?? "");
             const checked = key === "Device ID" ? (cur !== "" && cur !== "false") : key === "Account Type" ? cur.toLowerCase() !== "admin" : cur === onVal;
             const disabled = !canSwitchEdit(key);
-            return `<div class="subbox">
+            return `<div class="subbox u-light-subbox">
               <span>${label}</span>
               <input type="checkbox" style="width:auto;" ${checked ? "checked" : ""} ${disabled ? "disabled" : ""} data-sw-key="${key}" data-on="${onVal}" data-off="${offVal}" />
             </div>`;
@@ -296,30 +426,55 @@ export async function initUsers() {
         </div>
       </div>
 
-      <div class="grid2">
-        <div class="card">
+      <div class="grid2 mt-12">
+        <div class="card u-light-card">
           <div class="tag" style="margin-bottom:8px;">WITHDRAWAL LOG (${userWd.length})</div>
-          ${userWd.map(w => `<div class="subbox"><div><b>${w.Amount || w.amount || 0} Tk</b><div class="muted">${w.Number || w.number || ""} • ${w.status || w.Status || "pending"}</div></div><span class="tag">${w.date || ""}</span></div>`).join("") || `<div class="muted">কোনো Withdrawal Log নেই</div>`}
+          ${userWd.map(w => `<div class="subbox u-light-subbox"><div><b>${w.Amount || w.amount || 0} Tk</b><div class="muted">${w.Number || w.number || ""} • ${w.status || w.Status || "pending"}</div></div><span class="tag">${w.date || ""}</span></div>`).join("") || `<div class="muted">কোনো Withdrawal Log নেই</div>`}
         </div>
-        <div class="card">
+        <div class="card u-light-card">
           <div class="tag" style="margin-bottom:8px;">USER ACTIVITY / HISTORY LOG (${userHist.length})</div>
-          ${userHist.map(h => `<div class="subbox"><div><b>${h.Hold || "-"}</b><div class="muted">${h.TrxId || ""} • ${h.Amount || 0} • ${h.Status || ""}</div></div><span class="tag">${h.date || ""}</span></div>`).join("") || `<div class="muted">কোনো Activity Log নেই</div>`}
+          ${userHist.map(h => `<div class="subbox u-light-subbox"><div><b>${h.Hold || "-"}</b><div class="muted">${h.TrxId || ""} • ${h.Amount || 0} • ${h.Status || ""}</div></div><span class="tag">${h.date || ""}</span></div>`).join("") || `<div class="muted">কোনো Activity Log নেই</div>`}
         </div>
       </div>
     `;
 
-    document.getElementById("closeInspBtn").onclick = () => inspEl.classList.add("hidden");
-    document.getElementById("copyUidBtn").onclick = () => navigator.clipboard?.writeText(uid);
+    if (countdownTimer) clearInterval(countdownTimer);
+    countdownTimer = setInterval(() => {
+      const bEl = inspEl.querySelector('[data-live-timer="badge"]');
+      const cEl = inspEl.querySelector('[data-live-timer="creator"]');
+      const lEl = inspEl.querySelector('[data-live-timer="lock"]');
+      if (bEl && badgeCur !== "false" && bExp > 0) {
+        bEl.textContent = `Active: ${BADGE_LABELS[badgeCur] || badgeCur} (${PLAN_LABELS[u["Badge Plan"]] || u["Badge Plan"] || "Plan"}) • ${formatCountdown(bExp)}`;
+      }
+      if (cEl && creatorCur === "true" && cExp > 0) {
+        cEl.textContent = `Creator Active (${PLAN_LABELS[u["Creator Plan"]] || u["Creator Plan"] || "Plan"}) • ${formatCountdown(cExp)}`;
+      }
+      if (lEl && lockCur === "false" && lExp > 0) {
+        lEl.textContent = `Withdraw Locked (16d Timer) • ${formatCountdown(lExp)}`;
+      }
+    }, 1000);
+
+    document.getElementById("closeInspBtn").onclick = closeModal;
+    document.getElementById("copyUidBtn").onclick = () => {
+      navigator.clipboard?.writeText(uid);
+      showToast("UID কপি হয়েছে", "success");
+    };
 
     inspEl.querySelectorAll("[data-edit-field]").forEach(btn => {
       btn.onclick = async () => {
         const k = btn.dataset.editField;
         const type = btn.dataset.editType;
-        const next = prompt(`${k} পরিবর্তন করুন:`, String(u[k] ?? ""));
+        const next = await openCustomDialog({
+          title: `${k} এডিট করুন`,
+          subtitle: `UID: ${uid}`,
+          value: String(u[k] ?? ""),
+          type
+        });
         if (next === null) return;
-        const val = type === "number" ? (Number(next) || 0) : next.trim();
+        const val = type === "number" ? (Number(next) || 0) : String(next).trim();
         await dbUpdate(`${USER_NODE}/${uid}`, { [k]: val });
         ctx.users[uid][k] = val;
+        showToast(`${k} আপডেট হয়েছে`, "success");
         openInspector(uid);
       };
     });
@@ -336,6 +491,7 @@ export async function initUsers() {
           const patch = { "Withdraw Lock": cb.checked ? "true" : "false", "Withdraw Lock Until": "0" };
           await dbUpdate(`${USER_NODE}/${uid}`, patch);
           Object.assign(ctx.users[uid], patch);
+          showToast("Withdraw Lock আপডেট হয়েছে", "success");
           return openInspector(uid);
         }
 
@@ -356,10 +512,12 @@ export async function initUsers() {
             cb.checked ? "0" : (u["Creator Last Amount"] || "0"),
             cb.checked ? "Approved" : "Cancel"
           );
+          showToast("Creator স্ট্যাটাস আপডেট হয়েছে", "success");
           return openInspector(uid);
         }
 
         ctx.users[uid][key] = val;
+        showToast(`${key} আপডেট হয়েছে`, "success");
         openInspector(uid);
       };
     });
@@ -371,26 +529,35 @@ export async function initUsers() {
       const pLabel = PLAN_LABELS[plan] || "7 Days Plan";
 
       if (color === "false") {
-        if (badgeCur === "false") return alert("Badge already inactive.");
+        if (badgeCur === "false") return showToast("Badge already inactive", "warn");
+        const ok = await openCustomDialog({
+          title: "ব্যাজ বাতিল করবেন?",
+          subtitle: "এই ইউজারের ভেরিফায়েড ব্যাজ বাতিল হবে।",
+          type: "confirm-only",
+          confirmText: "Cancel Badge",
+          isDanger: true
+        });
+        if (!ok) return;
         const prevAmt = u["Badge Last Amount"] || "0";
         const patch = { "Verified Badge": "false", "Badge Plan": "none", "Badge Expire At": "0" };
         await dbUpdate(`${USER_NODE}/${uid}`, patch);
         await pushHistory(uid, "Verified", `${BADGE_LABELS[badgeCur] || "Verified Badge"} Cancel by Admin`, prevAmt, "Cancel");
         Object.assign(ctx.users[uid], patch);
+        showToast("Badge বাতিল হয়েছে", "success");
         return openInspector(uid);
       }
 
       const bTitle = BADGE_LABELS[color] || "Verified Badge";
       if (color === badgeCur && plan === String(u["Badge Plan"] || "") && bExp > Date.now()) {
-        return alert(`${bTitle} (${pLabel}) already active!`);
+        return showToast(`${bTitle} (${pLabel}) already active!`, "warn");
       }
 
       const pKey = `${color[0].toUpperCase()}${color.slice(1)} ${plan[0].toUpperCase()}${plan.slice(1)} Price`;
       const fee = parseFee(planBuy[pKey]);
-      if (fee <= 0) return alert("প্রাইস সেট করা নেই।");
+      if (fee <= 0) return showToast("প্রাইস সেট করা নেই।", "error");
 
       const curBal = parseFee(u["Withraw Balance"]);
-      if (curBal < fee) return alert("ব্যালেন্স কম আছে।");
+      if (curBal < fee) return showToast("ব্যালেন্স কম আছে।", "error");
 
       const newBal = String(Math.floor(curBal - fee));
       const exp = String(Date.now() + days * 86400000);
@@ -404,6 +571,7 @@ export async function initUsers() {
       await dbUpdate(`${USER_NODE}/${uid}`, patch);
       await pushHistory(uid, "Verified", `${bTitle} Active for ${pLabel}`, String(fee), "Complete");
       Object.assign(ctx.users[uid], patch);
+      showToast(`${bTitle} সক্রিয় হয়েছে`, "success");
       openInspector(uid);
     });
 
@@ -413,18 +581,18 @@ export async function initUsers() {
       const pLabel = PLAN_LABELS[plan] || "7 Days Plan";
 
       if (creatorCur === "true" && plan === String(u["Creator Plan"] || "") && cExp > Date.now()) {
-        return alert(`Creator (${pLabel}) already active!`);
+        return showToast(`Creator (${pLabel}) already active!`, "warn");
       }
 
       const fee = parseFee(planBuy[`Cr ${plan[0].toUpperCase()}${plan.slice(1)} Price`]);
-      if (fee <= 0) return alert("Creator প্রাইস সেট করা নেই।");
+      if (fee <= 0) return showToast("Creator প্রাইস সেট করা নেই।", "error");
 
       const limitVal = plan === "yearly"
         ? (planBuy["Yearly Post Limit"] || "0")
         : plan === "monthly" ? (planBuy["Monthly Post Limit"] || "0") : (planBuy["Weekly Post Limit"] || "0");
 
       const curBal = parseFee(u["Withraw Balance"]);
-      if (curBal < fee) return alert("ব্যালেন্স কম আছে।");
+      if (curBal < fee) return showToast("ব্যালেন্স কম আছে।", "error");
 
       const newBal = String(Math.floor(curBal - fee));
       const exp = String(Date.now() + days * 86400000);
@@ -439,17 +607,27 @@ export async function initUsers() {
       await dbUpdate(`${USER_NODE}/${uid}`, patch);
       await pushHistory(uid, "Creator", `Active for ${pLabel}`, String(fee), "Complete");
       Object.assign(ctx.users[uid], patch);
+      showToast(`Creator (${pLabel}) সক্রিয় হয়েছে`, "success");
       openInspector(uid);
     });
 
     document.getElementById("lock16Btn")?.addEventListener("click", async () => {
       if (lockCur === "false" && lExp > Date.now()) {
-        return alert("16 Days Withdraw Lock already active!");
+        return showToast("16 Days Withdraw Lock already active!", "warn");
       }
+      const ok = await openCustomDialog({
+        title: "১৬ দিনের Withdraw Lock চালু করবেন?",
+        subtitle: "ইউজার আগামী ১৬ দিন Withdraw করতে পারবে না।",
+        type: "confirm-only",
+        confirmText: "Lock 16 Days",
+        isDanger: true
+      });
+      if (!ok) return;
       const exp = String(Date.now() + 16 * 86400000);
       const patch = { "Withdraw Lock": "false", "Withdraw Lock Until": exp };
       await dbUpdate(`${USER_NODE}/${uid}`, patch);
       Object.assign(ctx.users[uid], patch);
+      showToast("16 দিনের Withdraw Lock চালু হয়েছে", "success");
       openInspector(uid);
     });
   }
